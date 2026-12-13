@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0c0c0e" />
+  <title>Velora — Графический редактор</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- MENU BAR -->
+    <header class="menubar">
+      <div class="menubar-left">
+        <div class="brand">
+          <div class="brand-mark"><svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M4 5.5L7.5 5.5L12 17.5L10 19.5Z" fill="#7c5cff"/><path d="M16.5 5.5L20 5.5L14 19.5L12 17.5Z" fill="#10b981"/><path d="M12 14.5L9.6 8.5L10.6 4.2H13.4L14.4 8.5Z" fill="#f2f3fa"/><circle cx="12" cy="8.2" r="0.9" fill="#7c5cff"/></svg></div>
+          <span class="brand-name">Velora</span>
+        </div>
+
+        <div class="menu-group">
+          <button class="menu-trigger" data-menu="menuFile">Файл</button>
+          <div class="dropdown-menu" id="menuFile">
+            <button class="dropdown-item" data-action="newProject"><span>Новый...</span><span class="kbd" data-kbd="newProject"></span></button>
+            <button class="dropdown-item" data-action="openProjects"><span>Проекты (локальные)...</span><span class="kbd"></span></button>
+            <div class="dropdown-sep"></div>
+            <button class="dropdown-item" data-action="openFile"><span>Открыть / Импорт (.velora, .chroma, .ora, .psd, PNG, JPG)...</span><span class="kbd" data-kbd="openFile"></span></button>
+            <button class="dropdown-item" data-action="importAsLayer"><span>Поместить как слой...</span><span class="kbd"></span></button>
+            <div class="dropdown-sep"></div>
+            <button class="dropdown-item" data-action="saveNow"><span>Сохранить в браузер</span><span class="kbd" data-kbd="saveNow"></span></button>
+            <button class="dropdown-item" data-action="exportChroma"><span>Сохранить проект (.velora)</span><span class="kbd"></span></button>
+            <button class="dropdown-item" data-action="exportOra"><span>Экспорт OpenRaster (.ora)</span><span class="kbd"></span></button>
+            <div class="dropdown-sep"></div>
+            <button class="dropdown-item" data-action="exportImage"><span>Экспорт (PNG / JPG / WebP)...</span><span class="kbd" data-kbd="exportImage"></span></button>
+          </div>
+        </div>
+
+        <div class="menu-group">
+          <button class="menu-trigger" data-menu="menuEdit">Редактирование</button>
+          <div class="dropdown-menu" id="menuEdit">
+            <button class="dropdown-item" data-action="undo"><span>Отменить</span><span class="kbd" data-kbd="undo"></span></button>
+            <button class="dropdown-item" data-action="redo"><span>Повторить</span><span class="kbd" data-kbd="redo"></span></button>
+            <div class="dropdown-sep"></div>
+            <button class="dropdown-item" data-action="freeTransform"><span>Свободное трансформирование</span><span class="kbd" data-kbd="freeTransform"></span></button>
+            <button class="dropdown-item" data-action="clearLayer"><span>Очистить слой / выделение</span><span class="kbd"></span></button>
+            <button class="dropdown-item" data-action="deselect"><span>Снять выделение</span><span class="kbd" data-kbd="deselect"></span></button>
+            <button class="dropdown-item" data-action="invertSelection"><span>Инверсия выделения</span><span class="kbd"></span></button>
+          </div>
+        </div>
+
+        <div class="menu-group">
+          <button class="menu-trigger" data-menu="menuCanvas">Изображение</button>
+          <div class="dropdown-menu" id="menuCanvas">
+            <button class="dropdown-item" data-action="resizeCanvas"><span>Размер холста...</span><span class="kbd"></span></button>
+            <button class="dropdown-item" data-action="flipCanvasH"><span>Отразить по горизонтали</span><span class="kbd"></span></button>
+            <button class="dropdown-item" data-action="flipCanvasV"><span>Отразить по вертикали</span><span class="kbd"></span></button>
+            <div class="dropdown-sep"></div>
+            <button class="dropdown-item" data-action="rotateCanvasCW"><span>Повернуть на 90° по часовой</span><span class="kbd"></span></button>
+            <button class="dropdown-item" data-action="rotateCanvasCCW"><span>Повернуть на 90° против часовой</span><span class="kbd"></span></button>
+            <button class="dropdown-item" data-action="rotateCanvas180"><span>Повернуть на 180°</span><span class="kbd"></span></button>
+          </div>
+        </div>
+
+        <div class="menu-group">
+          <button class="menu-trigger" data-menu="menuLayer">Слои</button>
+          <div class="dropdown-menu" id="menuLayer">
+            <button class="dropdown-item" data-action="addLayer"><span>Новый слой</span><span class="kbd" data-kbd="addLayer"></span></button>
+            <button class="dropdown-item" data-action="duplicateLayer"><span>Создать дубликат слоя</span><span class="kbd"></span></button>
+            <button class="dropdown-item" data-action="mergeDown"><span>Объединить с предыдущим</span><span class="kbd" data-kbd="mergeDown"></span></button>
+            <button class="dropdown-item" data-action="flattenAll"><span>Выполнить сведение</span><span class="kbd"></span></button>
+            <div class="dropdown-sep"></div>
+            <button class="dropdown-item" data-action="exportActiveLayer"><span>Экспорт слоя в PNG</span><span class="kbd"></span></button>
+            <button class="dropdown-item" data-action="deleteLayer"><span>Удалить слой</span><span class="kbd"></span></button>
+          </div>
+        </div>
+
+        <div class="menu-group">
+          <button class="menu-trigger" data-menu="menuView">Просмотр</button>
+          <div class="dropdown-menu" id="menuView">
+            <button class="dropdown-item" data-action="zoomIn"><span>Увеличить</span><span class="kbd" data-kbd="zoomIn"></span></button>
+            <button class="dropdown-item" data-action="zoomOut"><span>Уменьшить</span><span class="kbd" data-kbd="zoomOut"></span></button>
+            <button class="dropdown-item" data-action="zoomFit"><span>Показать во весь экран</span><span class="kbd" data-kbd="zoomFit"></span></button>
+            <button class="dropdown-item" data-action="zoom100"><span>Реальный размер (100%)</span><span class="kbd"></span></button>
+            <div class="dropdown-sep"></div>
+            <button class="dropdown-item" data-action="toggleRightPanel"><span>Показать/скрыть панели</span><span class="kbd" data-kbd="togglePanels"></span></button>
+            <button class="dropdown-item" data-action="openUiCustom"><span>Настройка интерфейса (50 тем)...</span><span class="kbd"></span></button>
+          </div>
+        </div>
+
+        <button class="menu-trigger" id="btnShortcutsModal">Клавиши</button>
+        <button class="menu-trigger" id="btnUiCustomModal" style="color:var(--purple);">Интерфейс</button>
+        <div class="menu-group">
+          <button class="menu-trigger" data-menu="menuHelp">Справка</button>
+          <div class="dropdown-menu" id="menuHelp">
+            <button class="dropdown-item" data-action="openGuide"><span>Инструкция использования</span><span class="kbd"></span></button>
+            <button class="dropdown-item" data-action="openAbout"><span>О программе Velora</span><span class="kbd"></span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="menubar-center">
+        <input type="text" id="projectTitleInput" class="project-title-input" value="Без названия" title="Переименовать документ" />
+      </div>
+
+      <div class="menubar-right">
+        <div class="pressure-badge" title="Тип ввода и нажим стилуса">
+          <span id="inputTypeLabel">Мышь</span>
+          <div class="pressure-meter"><div class="pressure-fill" id="pressureFill"></div></div>
+        </div>
+
+        <div class="save-badge" id="saveBadge" title="Статус автосохранения">
+          <span class="save-dot"></span>
+          <span id="saveStatusText">Сохранено</span>
+        </div>
+
+        <button class="icon-btn" id="btnUndo" title="Отменить (Ctrl+Z)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+        </button>
+        <button class="icon-btn" id="btnRedo" title="Повторить (Ctrl+Shift+Z)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+        </button>
+
+        <button class="pro-btn" id="btnInstallPwa" style="display:none;border-color:var(--green);color:var(--green);" title="Установить как приложение">Установить</button>
+        <button class="pro-btn" id="btnInsertImgTop" style="white-space:nowrap;" title="Вставить изображение как слой с трансформацией">+ Фото</button>
+        <button class="pro-btn" id="btnProjectsTop">Проекты</button>
+        <button class="pro-btn primary" id="btnSaveTop">Сохранить</button>
+        <button class="pro-btn accent" id="btnExportTop">Экспорт</button>
+        <button class="icon-btn" id="btnTogglePanel" title="Панели (Tab)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- CONTEXTUAL TOOL OPTIONS BAR -->
+    <section class="optionsbar" id="optionsBar">
+      <div class="opt-group" id="optToolNameGroup">
+        <strong id="optToolTitle" style="color:var(--purple);font-size:11.5px;">Кисть</strong>
+      </div>
+      <div class="opt-sep"></div>
+
+      <div class="opt-group" data-opt="size">
+        <label>Размер</label>
+        <input type="range" id="optSize" class="opt-range" min="0.1" max="300" step="0.1" value="18" />
+        <input type="number" id="optSizeNum" min="0.1" max="300" step="0.1" value="18" style="width:52px;font-size:11px;padding:2px 4px;background:var(--bg-void);color:var(--text-main);border:1px solid var(--border);border-radius:3px;" title="Размер кисти (от 0.1 px)" />
+        <span class="opt-val" id="optSizeVal" style="display:none;">18px</span>
+      </div>
+
+      <div class="opt-group" data-opt="opacity">
+        <label>Непрозр.</label>
+        <input type="range" id="optOpacity" class="opt-range" min="1" max="100" value="100" />
+        <span class="opt-val" id="optOpacityVal">100%</span>
+      </div>
+
+      <div class="opt-group" data-opt="hardness">
+        <label>Жёсткость</label>
+        <input type="range" id="optHardness" class="opt-range" min="0" max="100" value="85" />
+        <span class="opt-val" id="optHardnessVal">85%</span>
+      </div>
+
+      <div class="opt-group" data-opt="smoothing">
+        <label>Сглаж.</label>
+        <input type="range" id="optSmoothing" class="opt-range" min="0" max="90" value="25" />
+        <span class="opt-val" id="optSmoothingVal">25%</span>
+      </div>
+
+      <div class="opt-group" data-opt="strength" style="display:none;">
+        <label>Интенсивность</label>
+        <input type="range" id="optStrength" class="opt-range" min="5" max="100" value="50" />
+        <span class="opt-val" id="optStrengthVal">50%</span>
+      </div>
+
+      <div class="opt-group" data-opt="tolerance" style="display:none;">
+        <label>Допуск</label>
+        <input type="range" id="optTolerance" class="opt-range" min="0" max="128" value="24" />
+        <span class="opt-val" id="optToleranceVal">24</span>
+        <label style="margin-left:6px;"><input type="checkbox" id="optContiguous" checked /> Смежные</label>
+      </div>
+
+      <div class="opt-group" data-opt="eyedropper" style="display:none;">
+        <label>Образец</label>
+        <select id="optSampleMode">
+          <option value="all">Все слои</option>
+          <option value="active">Активный слой</option>
+        </select>
+      </div>
+
+      <div class="opt-group" data-opt="patch" style="display:none;">
+        <label>Режим заплатки</label>
+        <select id="optPatchMode">
+          <option value="source">Источник (перетащите на чистую область)</option>
+          <option value="dest">Назначение (перенести фрагмент)</option>
+        </select>
+      </div>
+
+      <div class="opt-group" data-opt="sponge" style="display:none;">
+        <label>Режим губки</label>
+        <select id="optSpongeMode">
+          <option value="saturate">Повысить насыщенность</option>
+          <option value="desaturate">Обесцветить</option>
+        </select>
+      </div>
+
+      <div class="opt-group" data-opt="gradient" style="display:none;">
+        <label>Тип</label>
+        <select id="optGradType">
+          <option value="linear">Линейный</option>
+          <option value="radial">Радиальный</option>
+        </select>
+        <label style="margin-left:4px;">Режим</label>
+        <select id="optGradMode">
+          <option value="fg-bg">Основной → Фоновый</option>
+          <option value="fg-trans">Основной → Прозрачный</option>
+        </select>
+      </div>
+
+      <div class="opt-group" data-opt="shape" style="display:none;">
+        <label>Фигура</label>
+        <select id="optShapeType">
+          <option value="rect">Прямоугольник</option>
+          <option value="roundRect">Скруглённый</option>
+          <option value="ellipse">Эллипс</option>
+          <option value="line">Линия</option>
+          <option value="arrow">Стрелка</option>
+          <option value="polygon">Многоугольник</option>
+          <option value="star">Звезда</option>
+        </select>
+        <label style="margin-left:4px;"><input type="checkbox" id="optShapeFill" checked /> Заливка</label>
+        <label><input type="checkbox" id="optShapeStroke" /> Обводка</label>
+        <label>Толщина</label>
+        <input type="number" id="optShapeStrokeW" value="3" min="1" max="50" style="width:48px;" />
+      </div>
+
+      <div class="opt-group" data-opt="text" style="display:none;">
+        <label>Шрифт</label>
+        <div class="font-picker-wrap">
+          <button type="button" class="font-picker-btn" id="btnFontPicker" title="Выбор из 600 шрифтов">
+            <span class="font-picker-btn-name" id="fontPickerLabel">Roboto</span>
+            <span style="font-size:10px;color:var(--text-muted);">▾</span>
+          </button>
+          <input type="hidden" id="optFontFamily" value="Roboto, sans-serif" />
+        </div>
+        <label>Размер</label>
+        <input type="number" id="optFontSize" value="42" min="8" max="400" style="width:54px;" />
+        <label><input type="checkbox" id="optFontBold" /> <b>B</b></label>
+        <label><input type="checkbox" id="optFontItalic" /> <i>I</i></label>
+        <select id="optFontAlign" title="Выравнивание">
+          <option value="left">Слева</option>
+          <option value="center">По центру</option>
+          <option value="right">Справа</option>
+        </select>
+      </div>
+
+      <div class="opt-group" data-opt="clone" style="display:none;">
+        <label><input type="checkbox" id="optCloneAligned" checked /> Выравнивание</label>
+        <span style="font-size:11px;color:var(--text-muted);margin-left:6px;"><strong style="color:var(--green);">Alt + Клик</strong> — источник</span>
+      </div>
+
+      <div class="opt-group" data-opt="transform" style="display:none;">
+        <button class="pro-btn primary" id="btnApplyTransform">Применить</button>
+        <button class="pro-btn" id="btnCancelTransform">Отмена</button>
+      </div>
+
+      <div class="opt-group" data-opt="crop" style="display:none;">
+        <label>Пропорция</label>
+        <select id="optCropRatio">
+          <option value="free">Свободно</option>
+          <option value="1:1">1:1 (Квадрат)</option>
+          <option value="16:9">16:9</option>
+          <option value="4:3">4:3</option>
+        </select>
+        <button class="pro-btn primary" id="btnApplyCrop">Обрезать</button>
+        <button class="pro-btn" id="btnCancelCrop">Отмена</button>
+      </div>
+
+      <div class="opt-group" id="optSymCustomWrap" style="display:none;align-items:center;gap:5px;border-left:1px solid var(--border);padding-left:8px;">
+        <label style="color:var(--green);">Симметрия (Кастом):</label>
+        <label>Лучи</label>
+        <input type="number" id="optSymAxes" value="6" min="1" max="16" style="width:44px;" />
+        <label>Угол°</label>
+        <input type="number" id="optSymAngle" value="0" min="0" max="360" style="width:48px;" />
+        <label><input type="checkbox" id="optSymMirror" checked /> Зеркало</label>
+        <button type="button" class="pro-btn" id="btnSymCenter" title="Сбросить центр симметрии в центр холста">Центр</button>
+      </div>
+    </section>
+
+    <!-- LEFT GROUPED TOOLBAR (WITH SUB-TOOL FLYOUTS) -->
+    <aside class="toolbar" id="toolbar">
+      <button class="tool-btn" data-group="move" data-tool="move" title="Перемещение / Трансформация (ПКМ или удержание — подразделы)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></svg>
+        <span class="tool-sub-dot"></span>
+      </button>
+
+      <button class="tool-btn" data-group="marquee" data-tool="rectSelect" title="Области выделения (M)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="3 2"><rect x="4" y="5" width="16" height="14" rx="1"/></svg>
+        <span class="tool-sub-dot"></span>
+      </button>
+
+      <button class="tool-btn" data-group="lasso" data-tool="lasso" title="Лассо / Прямолинейное лассо (L)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/><circle cx="5" cy="16" r="2"/></svg>
+        <span class="tool-sub-dot"></span>
+      </button>
+
+      <button class="tool-btn" data-group="wand" data-tool="magicWand" title="Волшебная палочка / Быстрое выделение (W)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m15 4-1 2 2 1-2 1 1 2-2-1-1 2-1-2-2 1 1-2-2-1 2-1-1-2 2 1 1-2 1 2Z"/><path d="m3 21 9-9"/></svg>
+        <span class="tool-sub-dot"></span>
+      </button>
+
+      <button class="tool-btn" data-group="crop" data-tool="crop" title="Кадрирование (C)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+      </button>
+
+      <button class="tool-btn" data-group="eyedropper" data-tool="eyedropper" title="Пипетка (I)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg>
+      </button>
+
+      <div class="toolbar-sep"></div>
+
+      <button class="tool-btn" data-group="retouch" data-tool="patch" title="Заплатка / Восстановление / Штамп (J / S)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="8" width="16" height="8" rx="4" transform="rotate(-35 12 12)"/><circle cx="10.5" cy="12" r="0.8" fill="currentColor"/><circle cx="13.5" cy="12" r="0.8" fill="currentColor"/></svg>
+        <span class="tool-sub-dot"></span>
+      </button>
+
+      <button class="tool-btn active" data-group="paint" data-tool="brush" title="Кисть / Карандаш / Микс-кисть (B / N)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M18.37 2.63L14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3Z"/><path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7"/></svg>
+        <span class="tool-sub-dot"></span>
+      </button>
+
+      <button class="tool-btn" data-group="erase" data-tool="eraser" title="Ластик / Волшебный ластик (E)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+        <span class="tool-sub-dot"></span>
+      </button>
+
+      <button class="tool-btn" data-group="fill" data-tool="fill" title="Заливка / Градиент (G)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z"/></svg>
+        <span class="tool-sub-dot"></span>
+      </button>
+
+      <button class="tool-btn" data-group="filterBrush" data-tool="smudge" title="Палец / Размытие / Резкость (R)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>
+        <span class="tool-sub-dot"></span>
+      </button>
+
+      <button class="tool-btn" data-group="tone" data-tool="dodge" title="Осветлитель / Затемнитель / Губка (O)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+        <span class="tool-sub-dot"></span>
+      </button>
+
+      <button class="tool-btn" data-group="symmetry" data-tool="symmetry" id="btnSymmetryTool" title="Симметрия (Горизонтальная / Вертикальная / Углы / Все / Кастом)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="2 2"/><path d="M9 7L4 12l5 5V7z"/><path d="M15 7l5 5-5 5V7z"/></svg>
+        <span class="tool-sub-dot"></span>
+      </button>
+
+      <div class="toolbar-sep"></div>
+
+      <button class="tool-btn" data-group="text" data-tool="text" title="Текст (T)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+      </button>
+
+      <button class="tool-btn" data-group="shape" data-tool="shape" title="Фигуры (U)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="10" height="10" rx="1.5"/><circle cx="15.5" cy="15.5" r="5.5"/></svg>
+      </button>
+
+      <button class="tool-btn" data-group="nav" data-tool="hand" title="Рука / Лупа (H / Z)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M18 11V6a2 2 0 0 0-4 0v0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+        <span class="tool-sub-dot"></span>
+      </button>
+
+      <div class="color-swatches-mini" title="Основной / Фоновый цвет (X — поменять)">
+        <div class="swatch-fg" id="miniFg" style="background:#7c5cff;"></div>
+        <div class="swatch-bg" id="miniBg" style="background:#ffffff;"></div>
+      </div>
+    </aside>
+
+    <!-- SUB-TOOL FLYOUT -->
+    <div class="tool-flyout" id="toolFlyout"></div>
+
+    <!-- CENTER WORKSPACE -->
+    <main class="workspace" id="workspace">
+      <div class="floating-context-bar" id="selectionBar">
+        <span style="font-size:11px;color:var(--text-muted);">Выделение</span>
+        <button class="pro-btn" id="btnSelInvert" style="padding:2px 7px;font-size:11px;">Инверсия</button>
+        <button class="pro-btn" id="btnSelClear" style="padding:2px 7px;font-size:11px;">Очистить</button>
+        <button class="pro-btn primary" id="btnSelDeselect" style="padding:2px 7px;font-size:11px;">Снять</button>
+      </div>
+
+      <div class="canvas-viewport" id="canvasViewport">
+        <div class="canvas-stage" id="canvasStage">
+          <canvas id="onionCanvas"></canvas>
+          <canvas id="displayCanvas"></canvas>
+          <canvas id="overlayCanvas"></canvas>
+        </div>
+      </div>
+
+
+      <section class="velora-timeline" id="veloraTimeline" aria-label="Animation timeline">
+        <div class="timeline-toolbar">
+          <div class="timeline-title"><span class="timeline-dot"></span> АНИМАЦИЯ</div>
+          <button class="tl-btn primary" id="tlPlay" title="Воспроизвести">▶</button>
+          <button class="tl-btn" id="tlStop" title="Остановить">■</button>
+          <button class="tl-btn" id="tlPrev" title="Предыдущий кадр">◀</button>
+          <button class="tl-btn" id="tlNext" title="Следующий кадр">▶|</button>
+          <span class="tl-sep"></span>
+          <button class="tl-btn" id="tlAdd" title="Добавить кадр">＋ Кадр</button>
+          <button class="tl-btn" id="tlDuplicate" title="Дублировать кадр">▣</button>
+          <button class="tl-btn danger" id="tlBlank" title="Пустой кадр">＋ Пустой</button>
+          <button class="tl-btn danger" id="tlDelete" title="Удалить кадр">−</button>
+          <span class="tl-sep"></span>
+          <label class="tl-label">FPS <input id="tlFps" type="number" min="1" max="60" value="12"></label>
+          <label class="tl-check"><input id="tlOnion" type="checkbox" checked> Onion Skin</label>
+          <label class="tl-check"><input id="tlOnionNext" type="checkbox"> Следующий</label>
+          <label class="tl-label">Прозрачность <input id="tlOpacity" type="range" min="0" max="80" value="22"><span id="tlOpacityVal">22%</span></label>
+          <span class="tl-spacer"></span>
+          <button class="tl-btn" id="tlExportWebm" title="Экспорт анимации в WebM">Экспорт WebM</button>
+        </div>
+        <div class="timeline-body">
+          <div class="timeline-track-label"><span>КАДРЫ</span><small id="tlFrameCount">1 кадр</small></div>
+          <div class="timeline-frames-wrap"><div class="timeline-ruler" id="tlRuler"></div><div class="timeline-frames" id="tlFrames"></div></div>
+        </div>
+        <div class="timeline-status"><span id="tlCurrent">Кадр 1 / 1</span><span>Клик — выбрать · Двойной клик — дублировать</span><span id="tlPlaybackState">ОСТАНОВЛЕНО</span></div>
+      </section>
+      <div class="floating-zoom">
+        <button id="btnZoomOut" title="Уменьшить">-</button>
+        <button id="btnZoomReset" title="Вписать в экран"><span id="zoomLabel">100%</span></button>
+        <button id="btnZoomIn" title="Увеличить">+</button>
+      </div>
+    </main>
+
+    <!-- RIGHT STUDIO PANELS -->
+    <aside class="rightbar" id="rightbar">
+      <section class="panel-section">
+        <div class="panel-header">
+          <div class="panel-tabs">
+            <button class="panel-tab active" data-rtab="tabColor">Цвет</button>
+            <button class="panel-tab" data-rtab="tabBrushes" id="tabBtnBrushes">Кисти (200)</button>
+            <button class="panel-tab" data-rtab="tabBrushOpts">Свойства</button>
+          </div>
+          <button class="icon-btn" id="btnNewBrushModal" title="Создать кисть" style="width:22px;height:22px;">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </button>
+        </div>
+
+        <div class="panel-body" id="tabColor">
+          <div class="color-picker-wrap">
+            <div class="sv-box" id="svBox">
+              <canvas id="svCanvas" width="240" height="124"></canvas>
+              <div class="sv-thumb" id="svThumb"></div>
+            </div>
+            <div class="hue-slider-wrap" id="hueSlider">
+              <div class="hue-thumb" id="hueThumb"></div>
+            </div>
+            <div class="color-inputs-row">
+              <div class="color-preview-chip" id="colorPreviewChip"></div>
+              <input type="text" id="hexInput" class="hex-input" value="#7C5CFF" maxlength="7" />
+              <button class="pro-btn" id="btnSwapColors" title="Поменять местами (X)" style="margin-left:auto;padding:3px 8px;">⇄</button>
+            </div>
+            <div class="quick-swatches" id="quickSwatches"></div>
+            <div id="recentColorsBlock" style="margin-top:8px;">
+              <div style="font-size:10px;color:var(--text-dim);margin-bottom:4px;">Недавние цвета (до 10)</div>
+              <div class="quick-swatches" id="recentSwatches"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-body" id="tabBrushes" style="display:none;">
+          <div class="brush-filter-bar">
+            <input type="text" id="brushSearchInput" placeholder="Поиск кисти (200+)..." />
+            <select id="brushCategorySelect"></select>
+          </div>
+          <div id="brushPresetsContainer"></div>
+          <button class="pro-btn primary" id="btnCreateBrushInline" style="width:100%;justify-content:center;margin-top:8px;">+ Новая кисть</button>
+        </div>
+
+        <div class="panel-body" id="tabBrushOpts" style="display:none;">
+          <div class="control-row">
+            <div class="control-label"><span>Интервал (Spacing)</span><strong id="valSpacing">12%</strong></div>
+            <input type="range" id="rngSpacing" min="3" max="150" value="12" />
+          </div>
+          <div class="control-row">
+            <div class="control-label"><span>Разброс (Scatter)</span><strong id="valScatter">0%</strong></div>
+            <input type="range" id="rngScatter" min="0" max="180" value="0" />
+          </div>
+          <div class="control-row">
+            <div class="control-label"><span>Округлость (Roundness)</span><strong id="valRoundness">100%</strong></div>
+            <input type="range" id="rngRoundness" min="10" max="100" value="100" />
+          </div>
+          <div class="control-row">
+            <div class="control-label"><span>Разброс размера</span><strong id="valSizeJitter">0%</strong></div>
+            <input type="range" id="rngSizeJitter" min="0" max="100" value="0" />
+          </div>
+          <div class="control-row">
+            <div class="control-label"><span>Разброс угла</span><strong id="valAngleJitter">0°</strong></div>
+            <input type="range" id="rngAngleJitter" min="0" max="360" value="0" />
+          </div>
+          <div class="toggle-row">
+            <span>Поворот по направлению штриха</span>
+            <input type="checkbox" id="chkFollowDir" />
+          </div>
+          <div class="toggle-row">
+            <span>Нажим пера → Размер</span>
+            <input type="checkbox" id="chkPressureSize" checked />
+          </div>
+          <div class="toggle-row">
+            <span>Нажим пера → Прозрачность</span>
+            <input type="checkbox" id="chkPressureOpacity" />
+          </div>
+          <div class="toggle-row">
+            <span>Только стилус (Palm Reject)</span>
+            <input type="checkbox" id="chkPenOnly" />
+          </div>
+        </div>
+      </section>
+
+      <!-- LAYERS PANEL -->
+      <section class="panel-section grow">
+        <div class="panel-header">
+          <span>Слои</span>
+          <span id="layerCountBadge" style="font-family:var(--mono);font-size:10.5px;">1</span>
+        </div>
+        <div class="layer-controls-top">
+          <div class="layer-blend-row">
+            <select id="selLayerBlend" title="Режим наложения">
+              <option value="source-over">Обычный</option>
+              <option value="multiply">Умножение</option>
+              <option value="screen">Экран</option>
+              <option value="overlay">Перекрытие</option>
+              <option value="darken">Затемнение</option>
+              <option value="lighten">Осветление</option>
+              <option value="color-dodge">Осветление основы</option>
+              <option value="color-burn">Затемнение основы</option>
+              <option value="hard-light">Жёсткий свет</option>
+              <option value="soft-light">Мягкий свет</option>
+              <option value="difference">Разница</option>
+            </select>
+            <span id="valLayerOpacity" style="font-family:var(--mono);font-size:10.5px;min-width:34px;text-align:right;">100%</span>
+          </div>
+          <input type="range" id="rngLayerOpacity" min="0" max="100" value="100" title="Непрозрачность слоя" />
+        </div>
+
+        <div class="layers-list" id="layersList"></div>
+
+        <div class="layers-footer">
+          <div style="display:flex;gap:2px;">
+            <button class="icon-btn" id="btnLayerAdd" title="Новый слой">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+            <button class="icon-btn" id="btnLayerDup" title="Дублировать слой">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15H4a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 4 2.5h9.5A1.5 1.5 0 0 1 15 4v1"/></svg>
+            </button>
+            <button class="icon-btn" id="btnLayerUp" title="Переместить выше">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="18 15 12 9 6 15"/></svg>
+            </button>
+            <button class="icon-btn" id="btnLayerDown" title="Переместить ниже">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <button class="icon-btn" id="btnLayerMerge" title="Объединить с нижним">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 19h16"/></svg>
+            </button>
+          </div>
+          <div style="display:flex;gap:2px;">
+            <button class="icon-btn" id="btnLayerExport" title="Экспорт слоя в PNG">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </button>
+            <button class="icon-btn" id="btnLayerDelete" title="Удалить слой" style="color:var(--danger);">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- STATUS BAR -->
+    <footer class="statusbar">
+      <div class="statusbar-group">
+        <span id="statusDims">1280 × 720 px (300 DPI)</span>
+        <span id="statusTool">Инструмент: Кисть</span>
+      </div>
+      <div class="statusbar-group">
+        <span id="statusCoords">X: 0, Y: 0</span>
+        <span id="statusHistory">История: 1/1</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- TEXT LIVE CAPTURE (NO POPUP) -->
+  <textarea id="textToolArea" class="text-capture-area" rows="2"></textarea>
+
+  <div class="brush-cursor" id="brushCursor"></div>
+  <div class="toast-container" id="toastContainer"></div>
+  <input type="file" id="hiddenFileInput" accept=".chroma,.ora,.psd,image/png,image/jpeg,image/webp,image/svg+xml,image/*" style="display:none;" />
+  <input type="file" id="hiddenLayerInput" accept=".psd,image/png,image/jpeg,image/webp,image/svg+xml,image/*" style="display:none;" />
+
+  <!-- MODAL: IMPORT CHOICE -->
+  <div class="modal-backdrop" id="modalImportChoice">
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">Импорт изображения</span>
+        <button class="icon-btn" data-close="modalImportChoice">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="importChoiceName" style="margin:0;color:var(--text-main);font-weight:500;"></p>
+        <p style="margin:0;color:var(--text-muted);font-size:11.5px;">Выберите, как открыть это изображение:</p>
+      </div>
+      <div class="modal-footer">
+        <button class="pro-btn" id="btnImportAsNewProject">Открыть как новый проект</button>
+        <button class="pro-btn primary" id="btnImportAsNewLayer">Добавить как новый слой</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: NEW PROJECT -->
+  <div class="modal-backdrop" id="modalNewProject">
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">Новый документ</span>
+        <button class="icon-btn" data-close="modalNewProject">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-field">
+          <label>Имя документа</label>
+          <input type="text" id="newProjName" value="Без названия" />
+        </div>
+        <div class="form-field">
+          <label>Форматы</label>
+          <div class="preset-chips">
+            <button class="preset-chip" data-w="1280" data-h="720" data-dpi="72">HD 1280×720</button>
+            <button class="preset-chip" data-w="1920" data-h="1080" data-dpi="96">Full HD 1920×1080</button>
+            <button class="preset-chip" data-w="2560" data-h="1440" data-dpi="150">2K 2560×1440</button>
+            <button class="preset-chip" data-w="2048" data-h="2048" data-dpi="300">2048×2048</button>
+            <button class="preset-chip" data-w="2480" data-h="3508" data-dpi="300">A4 300 DPI</button>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-field">
+            <label>Ширина (px)</label>
+            <input type="number" id="newProjW" value="1920" min="64" max="8192" />
+          </div>
+          <div class="form-field">
+            <label>Высота (px)</label>
+            <input type="number" id="newProjH" value="1080" min="64" max="8192" />
+          </div>
+          <div class="form-field">
+            <label>Разрешение (DPI)</label>
+            <input type="number" id="newProjDpi" value="300" min="72" max="600" />
+          </div>
+          <div class="form-field">
+            <label>Содержимое фона</label>
+            <select id="newProjBg">
+              <option value="transparent">Прозрачный</option>
+              <option value="#ffffff">Белый</option>
+              <option value="#121216">Тёмный</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="pro-btn" data-close="modalNewProject">Отмена</button>
+        <button class="pro-btn primary" id="btnCreateProjectConfirm">Создать</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: RESIZE CANVAS -->
+  <div class="modal-backdrop" id="modalResize">
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">Размер холста</span>
+        <button class="icon-btn" data-close="modalResize">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="form-field">
+            <label>Ширина (px)</label>
+            <input type="number" id="resizeW" min="64" max="8192" />
+          </div>
+          <div class="form-field">
+            <label>Высота (px)</label>
+            <input type="number" id="resizeH" min="64" max="8192" />
+          </div>
+          <div class="form-field">
+            <label>DPI</label>
+            <input type="number" id="resizeDpi" min="72" max="600" />
+          </div>
+          <div class="form-field">
+            <label>Метод</label>
+            <select id="resizeMode">
+              <option value="crop">Холст от центра</option>
+              <option value="scale">Масштабировать изображение</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="pro-btn" data-close="modalResize">Отмена</button>
+        <button class="pro-btn primary" id="btnResizeConfirm">Применить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PROJECTS MANAGER -->
+  <div class="modal-backdrop" id="modalProjects">
+    <div class="modal wide">
+      <div class="modal-header">
+        <span class="modal-title">Проекты (IndexedDB)</span>
+        <button class="icon-btn" data-close="modalProjects">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="projects-grid" id="projectsGrid"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="pro-btn" id="btnNewProjFromMgr">+ Новый проект</button>
+        <button class="pro-btn primary" data-close="modalProjects">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EXPORT IMAGE -->
+  <div class="modal-backdrop" id="modalExport">
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">Экспорт изображения</span>
+        <button class="icon-btn" data-close="modalExport">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="form-field">
+            <label>Формат</label>
+            <select id="exportFormat">
+              <option value="image/png">PNG (прозрачность)</option>
+              <option value="image/jpeg">JPG / JPEG</option>
+              <option value="image/webp">WebP</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Качество: <span id="exportQualityLabel">92%</span></label>
+            <input type="range" id="exportQuality" min="10" max="100" value="92" />
+          </div>
+        </div>
+        <div class="form-field">
+          <label>Имя файла</label>
+          <input type="text" id="exportFilename" value="artwork" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="pro-btn" data-close="modalExport">Отмена</button>
+        <button class="pro-btn accent" id="btnExportConfirm">Скачать</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CUSTOM BRUSH CREATOR -->
+  <div class="modal-backdrop" id="modalCustomBrush">
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">Новая кисть</span>
+        <button class="icon-btn" data-close="modalCustomBrush">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="form-field">
+            <label>Название</label>
+            <input type="text" id="cbName" value="Моя кисть" />
+          </div>
+          <div class="form-field">
+            <label>Тип наконечника</label>
+            <select id="cbShape">
+              <option value="round">Круглая</option>
+              <option value="flat">Плоская / Каллиграфия</option>
+              <option value="bristle">Щетина</option>
+              <option value="rake">Гребёнка</option>
+              <option value="spray">Аэрограф / Зерно</option>
+              <option value="charcoal">Уголь / Мел</option>
+              <option value="splatter">Брызги</option>
+              <option value="square">Квадрат / Пиксель</option>
+              <option value="stipple">Пунктир / Точки</option>
+              <option value="leaf">Листва</option>
+              <option value="cloud">Облако / Дым</option>
+              <option value="star">Звезда / Боке</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Интервал (%)</label>
+            <input type="number" id="cbSpacing" value="15" min="3" max="200" />
+          </div>
+          <div class="form-field">
+            <label>Разброс (%)</label>
+            <input type="number" id="cbScatter" value="0" min="0" max="200" />
+          </div>
+          <div class="form-field">
+            <label>Угол (градусы)</label>
+            <input type="number" id="cbAngle" value="0" min="0" max="360" />
+          </div>
+          <div class="form-field">
+            <label>Жёсткость (%)</label>
+            <input type="number" id="cbHardness" value="80" min="0" max="100" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="pro-btn" data-close="modalCustomBrush">Отмена</button>
+        <button class="pro-btn primary" id="btnSaveCustomBrush">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: KEYBOARD SHORTCUTS -->
+  <div class="modal-backdrop" id="modalShortcuts">
+    <div class="modal wide">
+      <div class="modal-header">
+        <span class="modal-title">Горячие клавиши</span>
+        <button class="icon-btn" data-close="modalShortcuts">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0;color:var(--text-muted);font-size:11.5px;">Нажмите на кнопку сочетания и задайте новую комбинацию клавиш.</p>
+        <div id="shortcutsList" style="display:flex;flex-direction:column;gap:5px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="pro-btn" id="btnResetShortcuts">Сбросить</button>
+        <button class="pro-btn primary" data-close="modalShortcuts">Готово</button>
+      </div>
+    </div>
+  </div>
+
+    <!-- RESTORE MENUBAR PILL -->
+  <button class="restore-menubar-btn" id="btnRestoreMenubar" title="Вернуть верхнее меню">☰ Меню Velora</button>
+
+  <!-- FONT PICKER POPOVER (600 FONTS) -->
+  <div class="font-picker-popover" id="fontPickerPopover">
+    <div class="font-picker-head">
+      <input type="text" id="fontSearchInput" placeholder="Поиск среди 600 шрифтов..." />
+      <div class="font-cat-pills" id="fontCatPills">
+        <button type="button" class="font-cat-pill active" data-fcat="all">Все (600)</button>
+        <button type="button" class="font-cat-pill" data-fcat="cyr">Кириллица / Все языки</button>
+        <button type="button" class="font-cat-pill" data-fcat="sans">Sans</button>
+        <button type="button" class="font-cat-pill" data-fcat="serif">Serif</button>
+        <button type="button" class="font-cat-pill" data-fcat="display">Display</button>
+        <button type="button" class="font-cat-pill" data-fcat="handwriting">Рукописные</button>
+        <button type="button" class="font-cat-pill" data-fcat="mono">Моно</button>
+        <button type="button" class="font-cat-pill" data-fcat="fav">★ Избранные</button>
+      </div>
+    </div>
+    <div class="font-picker-list" id="fontPickerList"></div>
+  </div>
+
+  <!-- MODAL: UI CUSTOMIZATION (50 PRESETS + FULL FREEDOM) -->
+  <div class="modal-backdrop" id="modalUiCustom">
+    <div class="modal xl">
+      <div class="modal-header">
+        <span class="modal-title">Кастомизация интерфейса Velora</span>
+        <button class="icon-btn" data-close="modalUiCustom">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="ui-tabs" id="uiCustomTabs">
+          <button type="button" class="ui-tab-btn active" data-uitab="presets">Пресеты (50)</button>
+          <button type="button" class="ui-tab-btn" data-uitab="colors">Цвета и стиль</button>
+          <button type="button" class="ui-tab-btn" data-uitab="layout">Макет и свобода</button>
+          <button type="button" class="ui-tab-btn" data-uitab="startup">Старт и холст</button>
+        </div>
+
+        <div class="ui-tab-pane active" data-uipane="presets">
+          <div class="ui-presets-toolbar">
+            <input type="text" id="uiPresetSearch" placeholder="Поиск темы..." style="flex:1;min-width:160px;" />
+            <select id="uiPresetCatSelect" style="min-width:150px;">
+              <option value="all">Все категории (50)</option>
+              <option value="Профессиональные">Профессиональные</option>
+              <option value="Тёмные">Тёмные</option>
+              <option value="Неон и Кибер">Неон и Кибер</option>
+              <option value="Светлые">Светлые</option>
+              <option value="Арт и Монохром">Арт и Монохром</option>
+              <option value="Мои пресеты">Мои пресеты</option>
+            </select>
+          </div>
+          <div class="ui-presets-grid" id="uiPresetsGrid"></div>
+        </div>
+
+        <div class="ui-tab-pane" data-uipane="colors">
+          <div class="ui-color-grid">
+            <div class="ui-color-item"><label>Фон окна</label><input type="color" data-uivar="--bg-void" id="uiColVoid" /></div>
+            <div class="ui-color-item"><label>Фон панелей</label><input type="color" data-uivar="--bg-panel" id="uiColPanel" /></div>
+            <div class="ui-color-item"><label>Фон блоков</label><input type="color" data-uivar="--bg-surface" id="uiColSurface" /></div>
+            <div class="ui-color-item"><label>Фон кнопок</label><input type="color" data-uivar="--bg-elevated" id="uiColElevated" /></div>
+            <div class="ui-color-item"><label>Границы</label><input type="color" data-uivar="--border" id="uiColBorder" /></div>
+            <div class="ui-color-item"><label>Основной текст</label><input type="color" data-uivar="--text-main" id="uiColText" /></div>
+            <div class="ui-color-item"><label>Тусклый текст</label><input type="color" data-uivar="--text-muted" id="uiColMuted" /></div>
+            <div class="ui-color-item"><label>Главный акцент</label><input type="color" data-uivar="--purple" id="uiColPurple" /></div>
+            <div class="ui-color-item"><label>Второй акцент</label><input type="color" data-uivar="--green" id="uiColGreen" /></div>
+          </div>
+
+          <div class="form-grid" style="margin-top:4px;">
+            <div class="form-field">
+              <label>Скругление углов: <strong id="valUiRadius">4px</strong></label>
+              <input type="range" id="uiRangeRadius" min="0" max="16" value="4" />
+            </div>
+            <div class="form-field">
+              <label>Ширина боковой панели: <strong id="valUiRightW">276px</strong></label>
+              <input type="range" id="uiRangeRightW" min="220" max="420" value="276" />
+            </div>
+            <div class="form-field">
+              <label>Размер шрифта интерфейса: <strong id="valUiFontSize">12px</strong></label>
+              <input type="range" id="uiRangeFontSize" min="10" max="15" value="12" />
+            </div>
+            <div class="form-field">
+              <label>Шрифт интерфейса</label>
+              <select id="uiFontFamilySelect">
+                <option value='system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'>Системный (Default)</option>
+                <option value='"Inter", system-ui, sans-serif'>Inter</option>
+                <option value='"Roboto", system-ui, sans-serif'>Roboto</option>
+                <option value='"JetBrains Mono", monospace'>Моноширинный</option>
+                <option value='Georgia, serif'>Классический (Serif)</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="ui-toggle-item" style="width:fit-content;">
+            <input type="checkbox" id="uiChkGlass" />
+            <span>Эффект матового стекла (Backdrop Blur)</span>
+          </label>
+        </div>
+
+        <div class="ui-tab-pane" data-uipane="layout">
+          <div class="form-grid">
+            <div class="form-field">
+              <label>Панель инструментов</label>
+              <select id="uiToolbarSide">
+                <option value="left">Слева (Классика)</option>
+                <option value="right">Справа</option>
+                <option value="hidden">Скрыта</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Панель слоёв и кистей</label>
+              <select id="uiPanelsSide">
+                <option value="right">Справа (Классика)</option>
+                <option value="left">Слева</option>
+                <option value="hidden">Скрыта</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Плотность интерфейса</label>
+              <select id="uiDensity">
+                <option value="standard">Стандартная</option>
+                <option value="compact">Компактная (для малых экранов)</option>
+                <option value="spacious">Просторная (для стилуса)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Фон за холстом (прозрачность)</label>
+              <select id="uiCanvasBackdrop">
+                <option value="checker">Шахматная сетка (Классика)</option>
+                <option value="dark">Тёмный сплошной</option>
+                <option value="light">Светлый сплошной</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="ui-toggle-grid">
+            <label class="ui-toggle-item"><input type="checkbox" id="uiChkToolbar2Col" /><span>Инструменты в 2 колонки</span></label>
+            <label class="ui-toggle-item"><input type="checkbox" id="uiChkSwapPanels" /><span>Слои сверху (поменять панели)</span></label>
+            <label class="ui-toggle-item"><input type="checkbox" id="uiChkShowMenubar" checked /><span>Верхнее меню</span></label>
+            <label class="ui-toggle-item"><input type="checkbox" id="uiChkShowOptionsbar" checked /><span>Панель параметров</span></label>
+            <label class="ui-toggle-item"><input type="checkbox" id="uiChkShowStatusbar" checked /><span>Строка состояния</span></label>
+            <label class="ui-toggle-item"><input type="checkbox" id="uiChkShowZoomHud" checked /><span>Плавающий зум</span></label>
+          </div>
+
+          <div class="form-field">
+            <label>Пользовательский CSS (полная свобода)</label>
+            <textarea id="uiCustomCss" class="ui-custom-css" placeholder="/* Например: .menubar { border-bottom-width: 2px; } */"></textarea>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input type="text" id="uiSavePresetName" placeholder="Название своего пресета..." style="flex:1;min-width:160px;" />
+            <button type="button" class="pro-btn primary" id="btnSaveUserPreset">Сохранить как пресет</button>
+            <button type="button" class="pro-btn" id="btnExportTheme">Экспорт темы (.json)</button>
+            <button type="button" class="pro-btn" id="btnImportTheme">Импорт темы</button>
+            <input type="file" id="importThemeInput" accept=".json" style="display:none;" />
+          </div>
+        </div>
+        <div class="ui-tab-pane" data-uipane="startup">
+          <div class="form-grid">
+            <div class="form-field">
+              <label>Фон холста при старте</label>
+              <select id="uiStartupBg">
+                <option value="transparent">Прозрачный (Шахматка)</option>
+                <option value="#ffffff">Белый фон</option>
+                <option value="#0c0c0e">Тёмный фон</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Размер холста при старте</label>
+              <select id="uiStartupSize">
+                <option value="1280x720">HD 1280 × 720</option>
+                <option value="1920x1080">Full HD 1920 × 1080</option>
+                <option value="2560x1440">2K 2560 × 1440</option>
+                <option value="2048x2048">Квадрат 2048 × 2048</option>
+                <option value="2480x3508">A4 (300 DPI) 2480 × 3508</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="pro-btn primary" id="btnApplyStartupBgNow">Применить выбранный фон к текущему холсту</button>
+          </div>
+          <p style="margin:0;color:var(--text-muted);font-size:11.5px;line-height:1.45;">
+            Эти параметры сохраняются автоматически и применяются при запуске Velora (если нет открытого проекта) и при создании нового холста.
+          </p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="pro-btn" id="btnResetUiCustom">Сбросить по умолчанию</button>
+        <button class="pro-btn primary" data-close="modalUiCustom">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  
+  <!-- MODAL: USER GUIDE -->
+  <div class="modal-backdrop" id="modalGuide">
+    <div class="modal wide">
+      <div class="modal-header">
+        <span class="modal-title">Инструкция по использованию Velora</span>
+        <button class="icon-btn" data-close="modalGuide">✕</button>
+      </div>
+      <div class="modal-body" style="font-size:12px;line-height:1.55;color:var(--text-main);gap:10px;">
+        <div>
+          <strong style="color:var(--purple);">1. Рисование, стилус и 200 кистей</strong><br/>
+          Поддерживаются мышь, тачпад и графические планшеты (включая XP-Pen) с чувствительностью к нажатию. Во вкладке <b>«Кисти (200)»</b> выберите нужную кисть или создайте собственную.
+        </div>
+        <div>
+          <strong style="color:var(--purple);">2. Подразделы инструментов</strong><br/>
+          Кликните правой кнопкой мыши, удерживайте кнопку инструмента или нажмите на маленькую точку в углу иконки, чтобы открыть скрытые инструменты (Волшебная палочка / Быстрое выделение, Заплатка / Штамп, Прямолинейное лассо, Микс-кисть, Волшебный ластик, Размытие / Резкость, Губка). Параметры меняются на верхней панели.
+        </div>
+        <div>
+          <strong style="color:var(--purple);">3. Текст и 600 шрифтов</strong><br/>
+          Выберите инструмент <b>Текст (T)</b>, кликните по холсту и печатайте — текст сразу виден на холсте в реальном времени. Нажмите <b>Ctrl+Enter</b> или <b>«Создать слой»</b>, чтобы зафиксировать текст на новом слое.
+        </div>
+        <div>
+          <strong style="color:var(--purple);">4. Слои, трансформация и навигация</strong><br/>
+          Управляйте слоями, режимами наложения и прозрачностью в правой панели. Пробел + перетаскивание перемещает холст, колесо мыши масштабирует, <b>Ctrl+T</b> включает свободное трансформирование, <b>Ctrl+Z / Ctrl+Shift+Z</b> отменяет и повторяет действия.
+        </div>
+        <div>
+          <strong style="color:var(--purple);">5. Сохранение, импорт и интерфейс</strong><br/>
+          Проекты и настройки интерфейса автоматически сохраняются в браузере каждые 0.8 с и при закрытии вкладки. Поддерживается открытие и перетаскивание файлов <code>.velora</code>, <code>.chroma</code>, <code>.ora</code>, <code>.psd</code>, PNG, JPG и WebP. В меню <b>«Интерфейс»</b> доступно 50 готовых тем, настройка фона старта и полная свобода макета.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="pro-btn primary" data-close="modalGuide">Понятно</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ABOUT VELORA -->
+  <div class="modal-backdrop" id="modalAbout">
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">О программе Velora</span>
+        <button class="icon-btn" data-close="modalAbout">✕</button>
+      </div>
+      <div class="modal-body" style="font-size:12px;line-height:1.55;gap:10px;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <div class="brand-mark" style="width:40px;height:40px;border-radius:8px;flex-shrink:0;">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none"><path d="M4 5.5L7.5 5.5L12 17.5L10 19.5Z" fill="#7c5cff"/><path d="M16.5 5.5L20 5.5L14 19.5L12 17.5Z" fill="#10b981"/><path d="M12 14.5L9.6 8.5L10.6 4.2H13.4L14.4 8.5Z" fill="#f2f3fa"/><circle cx="12" cy="8.2" r="0.9" fill="#7c5cff"/></svg>
+          </div>
+          <div>
+            <div style="font-size:15px;font-weight:700;color:var(--text-main);">Velora Studio</div>
+            <div style="font-size:11px;color:var(--text-muted);">Веб-редактор графики и цифровой живописи (PWA)</div>
+          </div>
+        </div>
+        <div style="background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius);padding:10px;color:var(--text-main);">
+          <strong style="color:var(--warning);">Важное примечание:</strong><br/>
+          Данное приложение <b>написано нейросетью (ИИ)</b> в качестве экспериментального и вспомогательного инструмента для рисования в браузере. Программа <b>не является заменой</b> Adobe Photoshop, Krita, Clip Studio Paint, GIMP или других профессиональных графических редакторов и предоставляется «как есть» без каких-либо гарантий.
+        </div>
+        <div style="color:var(--text-muted);font-size:11.5px;">
+          Все ваши рисунки, слои, кисти и настройки интерфейса обрабатываются и хранятся исключительно локально на вашем устройстве (IndexedDB и localStorage) без отправки на внешние серверы.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="pro-btn" id="btnOpenGuideFromAbout">Инструкция</button>
+        <button class="pro-btn primary" data-close="modalAbout">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

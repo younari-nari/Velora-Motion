@@ -1,0 +1,59 @@
+{
+  "name": "Velora Studio — Рисование и анимация",
+  "short_name": "Velora",
+  "description": "Офлайн-редактор иллюстраций и покадровой анимации для ChromeOS.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c0c0e",
+  "theme_color": "#0c0c0e",
+  "categories": [
+    "graphics",
+    "design",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "./index.html",
+      "accept": {
+        "application/x-velora": [
+          ".velora"
+        ],
+        "application/x-chromastudio": [
+          ".chroma"
+        ],
+        "image/openraster": [
+          ".ora"
+        ],
+        "image/vnd.adobe.photoshop": [
+          ".psd"
+        ],
+        "image/png": [
+          ".png"
+        ],
+        "image/jpeg": [
+          ".jpg",
+          ".jpeg"
+        ],
+        "image/webp": [
+          ".webp"
+        ]
+      }
+    }
+  ]
+}

@@ -1,18 +1,14 @@
 {
-  "name": "Velora Studio — Рисование и анимация",
+  "name": "Velora — Графический редактор",
   "short_name": "Velora",
-  "description": "Офлайн-редактор иллюстраций и покадровой анимации для ChromeOS.",
+  "description": "Полноценный офлайн-редактор графики и рисования для Chromebook с поддержкой стилуса, слоёв, 200 кистей, 600 шрифтов и кастомизации интерфейса.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0c0c0e",
   "theme_color": "#0c0c0e",
-  "categories": [
-    "graphics",
-    "design",
-    "productivity"
-  ],
+  "categories": ["graphics", "design", "productivity"],
   "icons": [
     {
       "src": "./icon-192.png",
@@ -31,28 +27,13 @@
     {
       "action": "./index.html",
       "accept": {
-        "application/x-velora": [
-          ".velora"
-        ],
-        "application/x-chromastudio": [
-          ".chroma"
-        ],
-        "image/openraster": [
-          ".ora"
-        ],
-        "image/vnd.adobe.photoshop": [
-          ".psd"
-        ],
-        "image/png": [
-          ".png"
-        ],
-        "image/jpeg": [
-          ".jpg",
-          ".jpeg"
-        ],
-        "image/webp": [
-          ".webp"
-        ]
+        "application/x-velora": [".velora"],
+        "application/x-chromastudio": [".chroma"],
+        "image/openraster": [".ora"],
+        "image/vnd.adobe.photoshop": [".psd"],
+        "image/png": [".png"],
+        "image/jpeg": [".jpg", ".jpeg"],
+        "image/webp": [".webp"]
       }
     }
   ]

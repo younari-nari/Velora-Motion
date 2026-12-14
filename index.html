@@ -29,6 +29,7 @@
             <button class="dropdown-item" data-action="importAsLayer"><span>Поместить как слой...</span><span class="kbd"></span></button>
             <div class="dropdown-sep"></div>
             <button class="dropdown-item" data-action="saveNow"><span>Сохранить в браузер</span><span class="kbd" data-kbd="saveNow"></span></button>
+            <button class="dropdown-item" data-action="pickDiskFolder"><span>Подключить папку на диске (1 авто + 3 бэкапа)...</span><span class="kbd"></span></button>
             <button class="dropdown-item" data-action="exportChroma"><span>Сохранить проект (.velora)</span><span class="kbd"></span></button>
             <button class="dropdown-item" data-action="exportOra"><span>Экспорт OpenRaster (.ora)</span><span class="kbd"></span></button>
             <div class="dropdown-sep"></div>
@@ -66,6 +67,9 @@
           <button class="menu-trigger" data-menu="menuLayer">Слои</button>
           <div class="dropdown-menu" id="menuLayer">
             <button class="dropdown-item" data-action="addLayer"><span>Новый слой</span><span class="kbd" data-kbd="addLayer"></span></button>
+            <button class="dropdown-item" data-action="addFolder"><span>Новая папка</span><span class="kbd"></span></button>
+            <button class="dropdown-item" data-action="groupLayers"><span>Сгруппировать выбранные в папку</span><span class="kbd">Ctrl+G</span></button>
+            <button class="dropdown-item" data-action="renameLayer"><span>Переименовать слой / папку</span><span class="kbd">F2</span></button>
             <button class="dropdown-item" data-action="duplicateLayer"><span>Создать дубликат слоя</span><span class="kbd"></span></button>
             <button class="dropdown-item" data-action="mergeDown"><span>Объединить с предыдущим</span><span class="kbd" data-kbd="mergeDown"></span></button>
             <button class="dropdown-item" data-action="flattenAll"><span>Выполнить сведение</span><span class="kbd"></span></button>
@@ -149,31 +153,36 @@
       <div class="opt-group" data-opt="opacity">
         <label>Непрозр.</label>
         <input type="range" id="optOpacity" class="opt-range" min="1" max="100" value="100" />
-        <span class="opt-val" id="optOpacityVal">100%</span>
+        <input type="number" id="optOpacityNum" class="opt-num" min="1" max="100" step="1" value="100" /><span class="param-unit">%</span>
+        <span class="opt-val" id="optOpacityVal" style="display:none;">100%</span>
       </div>
 
       <div class="opt-group" data-opt="hardness">
         <label>Жёсткость</label>
         <input type="range" id="optHardness" class="opt-range" min="0" max="100" value="85" />
-        <span class="opt-val" id="optHardnessVal">85%</span>
+        <input type="number" id="optHardnessNum" class="opt-num" min="0" max="100" step="1" value="85" /><span class="param-unit">%</span>
+        <span class="opt-val" id="optHardnessVal" style="display:none;">85%</span>
       </div>
 
       <div class="opt-group" data-opt="smoothing">
         <label>Сглаж.</label>
         <input type="range" id="optSmoothing" class="opt-range" min="0" max="90" value="25" />
-        <span class="opt-val" id="optSmoothingVal">25%</span>
+        <input type="number" id="optSmoothingNum" class="opt-num" min="0" max="90" step="1" value="25" /><span class="param-unit">%</span>
+        <span class="opt-val" id="optSmoothingVal" style="display:none;">25%</span>
       </div>
 
       <div class="opt-group" data-opt="strength" style="display:none;">
         <label>Интенсивность</label>
         <input type="range" id="optStrength" class="opt-range" min="5" max="100" value="50" />
-        <span class="opt-val" id="optStrengthVal">50%</span>
+        <input type="number" id="optStrengthNum" class="opt-num" min="5" max="100" step="1" value="50" /><span class="param-unit">%</span>
+        <span class="opt-val" id="optStrengthVal" style="display:none;">50%</span>
       </div>
 
       <div class="opt-group" data-opt="tolerance" style="display:none;">
         <label>Допуск</label>
         <input type="range" id="optTolerance" class="opt-range" min="0" max="128" value="24" />
-        <span class="opt-val" id="optToleranceVal">24</span>
+        <input type="number" id="optToleranceNum" class="opt-num" min="0" max="128" step="1" value="24" />
+        <span class="opt-val" id="optToleranceVal" style="display:none;">24</span>
         <label style="margin-left:6px;"><input type="checkbox" id="optContiguous" checked /> Смежные</label>
       </div>
 
@@ -386,39 +395,11 @@
 
       <div class="canvas-viewport" id="canvasViewport">
         <div class="canvas-stage" id="canvasStage">
-          <canvas id="onionCanvas"></canvas>
           <canvas id="displayCanvas"></canvas>
           <canvas id="overlayCanvas"></canvas>
         </div>
       </div>
 
-
-      <section class="velora-timeline" id="veloraTimeline" aria-label="Animation timeline">
-        <div class="timeline-toolbar">
-          <div class="timeline-title"><span class="timeline-dot"></span> АНИМАЦИЯ</div>
-          <button class="tl-btn primary" id="tlPlay" title="Воспроизвести">▶</button>
-          <button class="tl-btn" id="tlStop" title="Остановить">■</button>
-          <button class="tl-btn" id="tlPrev" title="Предыдущий кадр">◀</button>
-          <button class="tl-btn" id="tlNext" title="Следующий кадр">▶|</button>
-          <span class="tl-sep"></span>
-          <button class="tl-btn" id="tlAdd" title="Добавить кадр">＋ Кадр</button>
-          <button class="tl-btn" id="tlDuplicate" title="Дублировать кадр">▣</button>
-          <button class="tl-btn danger" id="tlBlank" title="Пустой кадр">＋ Пустой</button>
-          <button class="tl-btn danger" id="tlDelete" title="Удалить кадр">−</button>
-          <span class="tl-sep"></span>
-          <label class="tl-label">FPS <input id="tlFps" type="number" min="1" max="60" value="12"></label>
-          <label class="tl-check"><input id="tlOnion" type="checkbox" checked> Onion Skin</label>
-          <label class="tl-check"><input id="tlOnionNext" type="checkbox"> Следующий</label>
-          <label class="tl-label">Прозрачность <input id="tlOpacity" type="range" min="0" max="80" value="22"><span id="tlOpacityVal">22%</span></label>
-          <span class="tl-spacer"></span>
-          <button class="tl-btn" id="tlExportWebm" title="Экспорт анимации в WebM">Экспорт WebM</button>
-        </div>
-        <div class="timeline-body">
-          <div class="timeline-track-label"><span>КАДРЫ</span><small id="tlFrameCount">1 кадр</small></div>
-          <div class="timeline-frames-wrap"><div class="timeline-ruler" id="tlRuler"></div><div class="timeline-frames" id="tlFrames"></div></div>
-        </div>
-        <div class="timeline-status"><span id="tlCurrent">Кадр 1 / 1</span><span>Клик — выбрать · Двойной клик — дублировать</span><span id="tlPlaybackState">ОСТАНОВЛЕНО</span></div>
-      </section>
       <div class="floating-zoom">
         <button id="btnZoomOut" title="Уменьшить">-</button>
         <button id="btnZoomReset" title="Вписать в экран"><span id="zoomLabel">100%</span></button>
@@ -473,23 +454,23 @@
 
         <div class="panel-body" id="tabBrushOpts" style="display:none;">
           <div class="control-row">
-            <div class="control-label"><span>Интервал (Spacing)</span><strong id="valSpacing">12%</strong></div>
+            <div class="control-label"><span>Интервал (Spacing)</span><span class="control-label-val"><input type="number" id="numSpacing" class="param-num" min="3" max="150" value="12" /><span class="param-unit">%</span><strong id="valSpacing" style="display:none;">12%</strong></span></div>
             <input type="range" id="rngSpacing" min="3" max="150" value="12" />
           </div>
           <div class="control-row">
-            <div class="control-label"><span>Разброс (Scatter)</span><strong id="valScatter">0%</strong></div>
+            <div class="control-label"><span>Разброс (Scatter)</span><span class="control-label-val"><input type="number" id="numScatter" class="param-num" min="0" max="180" value="0" /><span class="param-unit">%</span><strong id="valScatter" style="display:none;">0%</strong></span></div>
             <input type="range" id="rngScatter" min="0" max="180" value="0" />
           </div>
           <div class="control-row">
-            <div class="control-label"><span>Округлость (Roundness)</span><strong id="valRoundness">100%</strong></div>
+            <div class="control-label"><span>Округлость (Roundness)</span><span class="control-label-val"><input type="number" id="numRoundness" class="param-num" min="10" max="100" value="100" /><span class="param-unit">%</span><strong id="valRoundness" style="display:none;">100%</strong></span></div>
             <input type="range" id="rngRoundness" min="10" max="100" value="100" />
           </div>
           <div class="control-row">
-            <div class="control-label"><span>Разброс размера</span><strong id="valSizeJitter">0%</strong></div>
+            <div class="control-label"><span>Разброс размера</span><span class="control-label-val"><input type="number" id="numSizeJitter" class="param-num" min="0" max="100" value="0" /><span class="param-unit">%</span><strong id="valSizeJitter" style="display:none;">0%</strong></span></div>
             <input type="range" id="rngSizeJitter" min="0" max="100" value="0" />
           </div>
           <div class="control-row">
-            <div class="control-label"><span>Разброс угла</span><strong id="valAngleJitter">0°</strong></div>
+            <div class="control-label"><span>Разброс угла</span><span class="control-label-val"><input type="number" id="numAngleJitter" class="param-num" min="0" max="360" value="0" /><span class="param-unit">°</span><strong id="valAngleJitter" style="display:none;">0°</strong></span></div>
             <input type="range" id="rngAngleJitter" min="0" max="360" value="0" />
           </div>
           <div class="toggle-row">
@@ -532,7 +513,7 @@
               <option value="soft-light">Мягкий свет</option>
               <option value="difference">Разница</option>
             </select>
-            <span id="valLayerOpacity" style="font-family:var(--mono);font-size:10.5px;min-width:34px;text-align:right;">100%</span>
+            <span class="control-label-val"><input type="number" id="numLayerOpacity" class="param-num" min="0" max="100" value="100" title="Непрозрачность слоя (%)" /><span class="param-unit">%</span></span><span id="valLayerOpacity" style="display:none;">100%</span>
           </div>
           <input type="range" id="rngLayerOpacity" min="0" max="100" value="100" title="Непрозрачность слоя" />
         </div>
@@ -543,6 +524,12 @@
           <div style="display:flex;gap:2px;">
             <button class="icon-btn" id="btnLayerAdd" title="Новый слой">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+            <button class="icon-btn" id="btnLayerAddFolder" title="Новая папка">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+            </button>
+            <button class="icon-btn" id="btnLayerGroup" title="Сгруппировать выбранные в папку (Ctrl+G)">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
             </button>
             <button class="icon-btn" id="btnLayerDup" title="Дублировать слой">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15H4a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 4 2.5h9.5A1.5 1.5 0 0 1 15 4v1"/></svg>
@@ -706,6 +693,15 @@
       </div>
       <div class="modal-body">
         <div class="projects-grid" id="projectsGrid"></div>
+        <div class="dropdown-sep" style="margin:10px 0;"></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div>
+            <strong style="font-size:12px;">Файлы на диске (1 автосохранение + 3 бэкапа)</strong>
+            <div id="diskFolderStatus" style="font-size:11px;color:var(--text-muted);">OPFS-диск активен · Папка на компьютере не подключена</div>
+          </div>
+          <button class="pro-btn accent" id="btnPickDiskFolder">Подключить папку на диске</button>
+        </div>
+        <div id="diskBackupsList" style="display:flex;flex-direction:column;gap:5px;margin-top:6px;"></div>
       </div>
       <div class="modal-footer">
         <button class="pro-btn" id="btnNewProjFromMgr">+ Новый проект</button>
@@ -732,7 +728,7 @@
             </select>
           </div>
           <div class="form-field">
-            <label>Качество: <span id="exportQualityLabel">92%</span></label>
+            <label>Качество: <input type="number" id="numExportQuality" class="param-num" min="10" max="100" value="92" /><span class="param-unit">%</span><span id="exportQualityLabel" style="display:none;">92%</span></label>
             <input type="range" id="exportQuality" min="10" max="100" value="92" />
           </div>
         </div>
@@ -888,15 +884,15 @@
 
           <div class="form-grid" style="margin-top:4px;">
             <div class="form-field">
-              <label>Скругление углов: <strong id="valUiRadius">4px</strong></label>
+              <label>Скругление углов: <input type="number" id="numUiRadius" class="param-num" min="0" max="16" value="4" /><span class="param-unit">px</span><strong id="valUiRadius" style="display:none;">4px</strong></label>
               <input type="range" id="uiRangeRadius" min="0" max="16" value="4" />
             </div>
             <div class="form-field">
-              <label>Ширина боковой панели: <strong id="valUiRightW">276px</strong></label>
+              <label>Ширина боковой панели: <input type="number" id="numUiRightW" class="param-num" min="220" max="420" value="276" /><span class="param-unit">px</span><strong id="valUiRightW" style="display:none;">276px</strong></label>
               <input type="range" id="uiRangeRightW" min="220" max="420" value="276" />
             </div>
             <div class="form-field">
-              <label>Размер шрифта интерфейса: <strong id="valUiFontSize">12px</strong></label>
+              <label>Размер шрифта интерфейса: <input type="number" id="numUiFontSize" class="param-num" min="10" max="15" value="12" /><span class="param-unit">px</span><strong id="valUiFontSize" style="display:none;">12px</strong></label>
               <input type="range" id="uiRangeFontSize" min="10" max="15" value="12" />
             </div>
             <div class="form-field">
@@ -1012,70 +1008,101 @@
   </div>
 
   
-  <!-- MODAL: USER GUIDE -->
+  <!-- MODAL: USER GUIDE (INTERACTIVE LEARNING) -->
   <div class="modal-backdrop" id="modalGuide">
     <div class="modal wide">
       <div class="modal-header">
-        <span class="modal-title">Инструкция по использованию Velora</span>
+        <span class="modal-title">Интерактивное обучение Velora Studio</span>
         <button class="icon-btn" data-close="modalGuide">✕</button>
       </div>
       <div class="modal-body" style="font-size:12px;line-height:1.55;color:var(--text-main);gap:10px;">
-        <div>
-          <strong style="color:var(--purple);">1. Рисование, стилус и 200 кистей</strong><br/>
-          Поддерживаются мышь, тачпад и графические планшеты (включая XP-Pen) с чувствительностью к нажатию. Во вкладке <b>«Кисти (200)»</b> выберите нужную кисть или создайте собственную.
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <span id="guideProgressText" style="font-size:11px;color:var(--text-muted);">Пройдено уроков: 0 / 5</span>
+          <button class="pro-btn accent" id="btnStartUiTour">Запустить живой тур по интерфейсу</button>
         </div>
-        <div>
-          <strong style="color:var(--purple);">2. Подразделы инструментов</strong><br/>
-          Кликните правой кнопкой мыши, удерживайте кнопку инструмента или нажмите на маленькую точку в углу иконки, чтобы открыть скрытые инструменты (Волшебная палочка / Быстрое выделение, Заплатка / Штамп, Прямолинейное лассо, Микс-кисть, Волшебный ластик, Размытие / Резкость, Губка). Параметры меняются на верхней панели.
+        <div class="guide-progress-bar"><div class="guide-progress-fill" id="guideProgressFill"></div></div>
+
+        <div class="guide-tabs" id="guideTabs">
+          <button class="guide-tab-btn active" data-lesson="0">1. Холст и Фон</button>
+          <button class="guide-tab-btn" data-lesson="1">2. Слои и Папки</button>
+          <button class="guide-tab-btn" data-lesson="2">3. Кисти и Цвет</button>
+          <button class="guide-tab-btn" data-lesson="3">4. Трансформация и Текст</button>
+          <button class="guide-tab-btn" data-lesson="4">5. Мини-песочница</button>
         </div>
-        <div>
-          <strong style="color:var(--purple);">3. Текст и 600 шрифтов</strong><br/>
-          Выберите инструмент <b>Текст (T)</b>, кликните по холсту и печатайте — текст сразу виден на холсте в реальном времени. Нажмите <b>Ctrl+Enter</b> или <b>«Создать слой»</b>, чтобы зафиксировать текст на новом слое.
-        </div>
-        <div>
-          <strong style="color:var(--purple);">4. Слои, трансформация и навигация</strong><br/>
-          Управляйте слоями, режимами наложения и прозрачностью в правой панели. Пробел + перетаскивание перемещает холст, колесо мыши масштабирует, <b>Ctrl+T</b> включает свободное трансформирование, <b>Ctrl+Z / Ctrl+Shift+Z</b> отменяет и повторяет действия.
-        </div>
-        <div>
-          <strong style="color:var(--purple);">5. Сохранение, импорт и интерфейс</strong><br/>
-          Проекты и настройки интерфейса автоматически сохраняются в браузере каждые 0.8 с и при закрытии вкладки. Поддерживается открытие и перетаскивание файлов <code>.velora</code>, <code>.chroma</code>, <code>.ora</code>, <code>.psd</code>, PNG, JPG и WebP. В меню <b>«Интерфейс»</b> доступно 50 готовых тем, настройка фона старта и полная свобода макета.
-        </div>
+
+        <div id="guideLessonBody" class="guide-card"></div>
       </div>
-      <div class="modal-footer">
-        <button class="pro-btn primary" data-close="modalGuide">Понятно</button>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <button class="pro-btn" id="btnGuideMarkDone">Отметить урок пройденным</button>
+        <div style="display:flex;gap:6px;">
+          <button class="pro-btn" id="btnGuidePrev">Назад</button>
+          <button class="pro-btn primary" id="btnGuideNext">Далее</button>
+          <button class="pro-btn" data-close="modalGuide">Закрыть</button>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- MODAL: ABOUT VELORA -->
   <div class="modal-backdrop" id="modalAbout">
-    <div class="modal">
+    <div class="modal wide">
       <div class="modal-header">
         <span class="modal-title">О программе Velora</span>
         <button class="icon-btn" data-close="modalAbout">✕</button>
       </div>
       <div class="modal-body" style="font-size:12px;line-height:1.55;gap:10px;">
         <div style="display:flex;align-items:center;gap:12px;">
-          <div class="brand-mark" style="width:40px;height:40px;border-radius:8px;flex-shrink:0;">
-            <svg viewBox="0 0 24 24" width="28" height="28" fill="none"><path d="M4 5.5L7.5 5.5L12 17.5L10 19.5Z" fill="#7c5cff"/><path d="M16.5 5.5L20 5.5L14 19.5L12 17.5Z" fill="#10b981"/><path d="M12 14.5L9.6 8.5L10.6 4.2H13.4L14.4 8.5Z" fill="#f2f3fa"/><circle cx="12" cy="8.2" r="0.9" fill="#7c5cff"/></svg>
+          <div class="brand-mark" style="width:44px;height:44px;border-radius:8px;flex-shrink:0;">
+            <svg viewBox="0 0 24 24" width="30" height="30" fill="none"><path d="M4 5.5L7.5 5.5L12 17.5L10 19.5Z" fill="#7c5cff"/><path d="M16.5 5.5L20 5.5L14 19.5L12 17.5Z" fill="#10b981"/><path d="M12 14.5L9.6 8.5L10.6 4.2H13.4L14.4 8.5Z" fill="#f2f3fa"/><circle cx="12" cy="8.2" r="0.9" fill="#7c5cff"/></svg>
           </div>
           <div>
-            <div style="font-size:15px;font-weight:700;color:var(--text-main);">Velora Studio</div>
-            <div style="font-size:11px;color:var(--text-muted);">Веб-редактор графики и цифровой живописи (PWA)</div>
+            <div style="font-size:15px;font-weight:700;color:var(--text-main);">Velora Studio (PWA)</div>
+            <div style="font-size:11px;color:var(--text-muted);">Офлайн веб-редактор растровой графики и цифровой живописи для ChromeOS и десктопа</div>
           </div>
         </div>
+
+        <div class="form-grid" style="gap:8px;">
+          <div class="guide-card" style="padding:8px 10px;">
+            <strong style="color:var(--purple);font-size:11.5px;">200 кистей и стилус</strong>
+            <span style="font-size:11px;color:var(--text-muted);">Нажим пера, симметрия до 16 осей, точные числовые параметры от 0.1 px и конструктор собственных кистей.</span>
+          </div>
+          <div class="guide-card" style="padding:8px 10px;">
+            <strong style="color:var(--purple);font-size:11.5px;">Слои, папки и группы</strong>
+            <span style="font-size:11px;color:var(--text-muted);">Перетаскивание слоёв мышкой, мультивыделение (Shift/Ctrl), вложенные папки, режимы наложения и переименование.</span>
+          </div>
+          <div class="guide-card" style="padding:8px 10px;">
+            <strong style="color:var(--purple);font-size:11.5px;">600 шрифтов и трансформация</strong>
+            <span style="font-size:11px;color:var(--text-muted);">Живой ввод текста с предпросмотром шрифтов, свободная трансформация Ctrl+T с направляющими угла и смарт-привязкой.</span>
+          </div>
+          <div class="guide-card" style="padding:8px 10px;">
+            <strong style="color:var(--purple);font-size:11.5px;">50 тем и локальное хранение</strong>
+            <span style="font-size:11px;color:var(--text-muted);">Автосохранение в IndexedDB, импорт/экспорт .velora, .ora, .psd, PNG, JPG, WebP. Данные не покидают устройство.</span>
+          </div>
+        </div>
+
         <div style="background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius);padding:10px;color:var(--text-main);">
           <strong style="color:var(--warning);">Важное примечание:</strong><br/>
           Данное приложение <b>написано нейросетью (ИИ)</b> в качестве экспериментального и вспомогательного инструмента для рисования в браузере. Программа <b>не является заменой</b> Adobe Photoshop, Krita, Clip Studio Paint, GIMP или других профессиональных графических редакторов и предоставляется «как есть» без каких-либо гарантий.
         </div>
-        <div style="color:var(--text-muted);font-size:11.5px;">
-          Все ваши рисунки, слои, кисти и настройки интерфейса обрабатываются и хранятся исключительно локально на вашем устройстве (IndexedDB и localStorage) без отправки на внешние серверы.
-        </div>
       </div>
       <div class="modal-footer">
-        <button class="pro-btn" id="btnOpenGuideFromAbout">Инструкция</button>
+        <button class="pro-btn" id="btnOpenUiFromAbout">Настройка интерфейса</button>
+        <button class="pro-btn accent" id="btnOpenGuideFromAbout">Интерактивное обучение</button>
         <button class="pro-btn primary" data-close="modalAbout">Закрыть</button>
       </div>
+    </div>
+  </div>
+
+  <!-- INTERACTIVE SPOTLIGHT TOUR POPOVER -->
+  <div class="tour-popover" id="tourPopover">
+    <div style="display:flex;align-items:center;justify-content:space-between;">
+      <strong id="tourTitle" style="color:var(--green);font-size:12.5px;">Шаг 1/5</strong>
+      <button class="icon-btn" id="btnTourClose" title="Завершить тур">✕</button>
+    </div>
+    <div id="tourDesc" style="font-size:11.5px;line-height:1.5;color:var(--text-main);"></div>
+    <div style="display:flex;justify-content:flex-end;gap:6px;">
+      <button class="pro-btn" id="btnTourPrev">Назад</button>
+      <button class="pro-btn primary" id="btnTourNext">Далее</button>
     </div>
   </div>
 

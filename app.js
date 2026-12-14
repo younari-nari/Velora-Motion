@@ -695,6 +695,8 @@
     zoomOut: { label: 'Отдалить', combo: 'Ctrl+-' },
     zoomFit: { label: 'Вписать в экран', combo: 'Ctrl+0' },
     addLayer: { label: 'Новый слой', combo: 'Ctrl+Shift+N' },
+    groupLayers: { label: 'Сгруппировать слои', combo: 'Ctrl+G' },
+    renameLayer: { label: 'Переименовать слой', combo: 'F2' },
     mergeDown: { label: 'Объединить с нижним', combo: 'Ctrl+M' },
     deselect: { label: 'Снять выделение', combo: 'Ctrl+D' },
     swapColors: { label: 'Поменять цвета', combo: 'X' },
@@ -713,6 +715,8 @@
     project: { id: uid(), name: 'Без названия', width: 1280, height: 720, dpi: 300 },
     layers: [],
     activeLayerId: null,
+    selectedLayerIds: [],
+    layerSelectionAnchorId: null,
     tool: 'brush',
     fgColor: '#7C5CFF',
     bgColor: '#FFFFFF',
@@ -761,12 +765,11 @@
     symmetry: { mode: 'off', axes: 6, angle: 0, mirror: true, cx: 0.5, cy: 0.5 },
     history: [],
     historyIndex: -1,
-    maxHistory: 40,
+    maxHistory: 25,
     isDirty: false,
     autosaveTimer: null,
     needsComposite: false,
-    spacePressed: false,
-    animation: { frames: [], current: 0, fps: 12, playing: false, onion: true, onionPrev: 1, onionNext: false, onionOpacity: 22, loop: true, raf: 0, lastTick: 0 }
+    spacePressed: false
   };
 
   /* =========================================================
@@ -796,9 +799,9 @@
     const w = state.project.width, h = state.project.height;
     displayCtx.clearRect(0, 0, w, h);
     for (const layer of state.layers) {
-      if (!layer.visible) continue;
+      if (layer.type === 'folder' || !isLayerVisible(layer)) continue;
       displayCtx.save();
-      displayCtx.globalAlpha = layer.opacity;
+      displayCtx.globalAlpha = getLayerEffectiveOpacity(layer);
       displayCtx.globalCompositeOperation = layer.blendMode || 'source-over';
       if (state.transform.active && layer.id === state.transform.layerId && state.transform.origCanvas) {
         const t = state.transform;
@@ -854,64 +857,365 @@
   }
 
   /* =========================================================
-     7. LAYERS
+     7. LAYERS (Folders, Multi-Select, Mouse Drag-and-Drop)
   ========================================================= */
   const SVG_EYE_ON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const SVG_EYE_OFF = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+  const SVG_FOLDER = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+  const SVG_CHEV_DOWN = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>';
+  const SVG_CHEV_RIGHT = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>';
+  const SVG_PENCIL = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>';
 
-  function createLayerObject(name, width, height, fill = null) {
+  function createLayerObject(name, width, height, fill = null, type = 'layer') {
     const canvas = document.createElement('canvas');
-    canvas.width = width; canvas.height = height;
+    if (type === 'folder') {
+      canvas.width = 1; canvas.height = 1;
+    } else {
+      canvas.width = width; canvas.height = height;
+    }
     const ctx = canvas.getContext('2d');
-    if (fill && fill !== 'transparent') { ctx.fillStyle = fill; ctx.fillRect(0, 0, width, height); }
-    return { id: uid(), name, visible: true, opacity: 1, blendMode: 'source-over', x: 0, y: 0, canvas, ctx };
+    if (type !== 'folder' && fill && fill !== 'transparent') { ctx.fillStyle = fill; ctx.fillRect(0, 0, width, height); }
+    return { id: uid(), name, type, parentId: null, collapsed: false, visible: true, opacity: 1, blendMode: 'source-over', x: 0, y: 0, canvas, ctx };
+  }
+
+  function isLayerVisible(layer) {
+    let cur = layer;
+    const seen = new Set();
+    while (cur) {
+      if (!cur.visible) return false;
+      if (!cur.parentId || seen.has(cur.parentId)) break;
+      seen.add(cur.parentId);
+      cur = state.layers.find((l) => l.id === cur.parentId);
+    }
+    return true;
+  }
+
+  function getLayerEffectiveOpacity(layer) {
+    let op = layer.opacity ?? 1;
+    let pId = layer.parentId;
+    const seen = new Set();
+    while (pId && !seen.has(pId)) {
+      seen.add(pId);
+      const p = state.layers.find((l) => l.id === pId);
+      if (!p) break;
+      op *= (p.opacity ?? 1);
+      pId = p.parentId;
+    }
+    return op;
+  }
+
+  function getLayerDepth(layer) {
+    let d = 0, pId = layer.parentId;
+    const seen = new Set();
+    while (pId && !seen.has(pId)) {
+      seen.add(pId);
+      const p = state.layers.find((l) => l.id === pId);
+      if (!p) break;
+      d++;
+      pId = p.parentId;
+    }
+    return d;
+  }
+
+  function isHiddenInCollapsedFolder(layer) {
+    let pId = layer.parentId;
+    const seen = new Set();
+    while (pId && !seen.has(pId)) {
+      seen.add(pId);
+      const p = state.layers.find((l) => l.id === pId);
+      if (!p) break;
+      if (p.collapsed) return true;
+      pId = p.parentId;
+    }
+    return false;
+  }
+
+  function isDescendantOf(childId, ancestorId) {
+    let cur = state.layers.find((l) => l.id === childId);
+    const seen = new Set();
+    while (cur && cur.parentId && !seen.has(cur.parentId)) {
+      if (cur.parentId === ancestorId) return true;
+      seen.add(cur.parentId);
+      cur = state.layers.find((l) => l.id === cur.parentId);
+    }
+    return false;
+  }
+
+  function getDescendantIds(folderId) {
+    const out = new Set();
+    let added = true;
+    while (added) {
+      added = false;
+      for (const l of state.layers) {
+        if (l.parentId && (l.parentId === folderId || out.has(l.parentId)) && !out.has(l.id)) {
+          out.add(l.id);
+          added = true;
+        }
+      }
+    }
+    return out;
+  }
+
+  function getSelectedLayerSet() {
+    const valid = new Set(state.layers.map((l) => l.id));
+    const sel = (state.selectedLayerIds || []).filter((id) => valid.has(id));
+    if (!sel.length && state.activeLayerId && valid.has(state.activeLayerId)) sel.push(state.activeLayerId);
+    state.selectedLayerIds = sel;
+    return new Set(sel);
   }
 
   function getActiveLayer() {
-    return state.layers.find((l) => l.id === state.activeLayerId) || state.layers[0];
+    const found = state.layers.find((l) => l.id === state.activeLayerId);
+    if (found) return found;
+    return state.layers.find((l) => l.type !== 'folder') || state.layers[0];
   }
 
   function renderLayersUI() {
     const list = $('layersList');
+    if (!list) return;
     list.innerHTML = '';
     $('layerCountBadge').textContent = state.layers.length;
+    const selSet = getSelectedLayerSet();
+    const visibleOrder = [];
+
     for (let i = state.layers.length - 1; i >= 0; i--) {
       const layer = state.layers[i];
+      if (isHiddenInCollapsedFolder(layer)) continue;
+      visibleOrder.push(layer.id);
+
+      const depth = getLayerDepth(layer);
+      const isFolder = layer.type === 'folder';
       const item = document.createElement('div');
-      item.className = 'layer-item' + (layer.id === state.activeLayerId ? ' active' : '');
+      item.className = 'layer-item'
+        + (layer.id === state.activeLayerId ? ' active' : '')
+        + (selSet.has(layer.id) ? ' selected' : '')
+        + (isFolder ? ' is-folder' : '');
+      item.dataset.layerId = layer.id;
+      if (depth > 0) item.style.paddingLeft = (6 + depth * 14) + 'px';
+
+      if (isFolder) {
+        const chev = document.createElement('button');
+        chev.className = 'layer-folder-toggle';
+        chev.innerHTML = layer.collapsed ? SVG_CHEV_RIGHT : SVG_CHEV_DOWN;
+        chev.title = layer.collapsed ? 'Развернуть папку' : 'Свернуть папку';
+        chev.addEventListener('click', (e) => {
+          e.stopPropagation();
+          layer.collapsed = !layer.collapsed;
+          renderLayersUI(); markDirty();
+        });
+        item.appendChild(chev);
+      }
 
       const visBtn = document.createElement('button');
       visBtn.className = 'layer-vis-btn' + (layer.visible ? '' : ' hidden-layer');
       visBtn.innerHTML = layer.visible ? SVG_EYE_ON : SVG_EYE_OFF;
       visBtn.addEventListener('click', (e) => {
-        e.stopPropagation(); layer.visible = !layer.visible;
+        e.stopPropagation();
+        const nextVis = !layer.visible;
+        if (selSet.has(layer.id) && selSet.size > 1) {
+          for (const l of state.layers) { if (selSet.has(l.id)) l.visible = nextVis; }
+        } else {
+          layer.visible = nextVis;
+        }
         renderLayersUI(); scheduleComposite(); markDirty();
       });
 
-      const thumb = document.createElement('canvas');
-      thumb.className = 'layer-thumb'; thumb.width = 64; thumb.height = 48;
-      thumb.getContext('2d').drawImage(layer.canvas, 0, 0, 64, 48);
+      let thumbEl;
+      if (isFolder) {
+        thumbEl = document.createElement('div');
+        thumbEl.className = 'layer-folder-ico';
+        thumbEl.innerHTML = SVG_FOLDER;
+      } else {
+        thumbEl = document.createElement('canvas');
+        thumbEl.className = 'layer-thumb'; thumbEl.width = 64; thumbEl.height = 48;
+        thumbEl.getContext('2d').drawImage(layer.canvas, 0, 0, 64, 48);
+      }
 
       const info = document.createElement('div'); info.className = 'layer-info';
       const nameEl = document.createElement('div'); nameEl.className = 'layer-name'; nameEl.textContent = layer.name;
-      nameEl.addEventListener('dblclick', (e) => {
-        e.stopPropagation();
-        const input = document.createElement('input'); input.type = 'text'; input.value = layer.name;
-        input.style.width = '100%'; input.style.padding = '2px 4px';
-        nameEl.replaceWith(input); input.focus(); input.select();
-        const commit = () => { const v = input.value.trim(); if (v) layer.name = v; renderLayersUI(); markDirty(); };
-        input.addEventListener('blur', commit);
-        input.addEventListener('keydown', (ke) => { if (ke.key === 'Enter') input.blur(); if (ke.key === 'Escape') renderLayersUI(); });
-      });
+      nameEl.addEventListener('dblclick', (e) => { e.stopPropagation(); startRenameLayer(layer.id); });
 
       const metaEl = document.createElement('div'); metaEl.className = 'layer-meta';
-      metaEl.textContent = `${Math.round(layer.opacity * 100)}%`;
+      if (isFolder) {
+        const childCount = state.layers.filter((l) => l.parentId === layer.id).length;
+        metaEl.textContent = `Папка · ${childCount} эл. · ${Math.round(layer.opacity * 100)}%`;
+      } else {
+        metaEl.textContent = `${Math.round(layer.opacity * 100)}%`;
+      }
       info.append(nameEl, metaEl);
-      item.append(visBtn, thumb, info);
-      item.addEventListener('click', () => { if (state.transform.active && state.transform.layerId !== layer.id) applyFreeTransform(); state.activeLayerId = layer.id; syncLayerControls(); renderLayersUI(); });
+
+      const renBtn = document.createElement('button');
+      renBtn.className = 'layer-rename-btn';
+      renBtn.innerHTML = SVG_PENCIL;
+      renBtn.title = 'Переименовать (F2)';
+      renBtn.addEventListener('click', (e) => { e.stopPropagation(); startRenameLayer(layer.id); });
+
+      item.append(visBtn, thumbEl, info, renBtn);
+
+      // Mouse Drag-and-Drop Reordering + Multi-Select
+      let didDrag = false;
+      item.addEventListener('pointerdown', (pe) => {
+        if (pe.button !== 0) return;
+        if (pe.target.closest('button') || pe.target.tagName === 'INPUT') return;
+        if (pe.shiftKey || pe.ctrlKey || pe.metaKey) return;
+        const startY = pe.clientY;
+        didDrag = false;
+        let dropTargetId = null;
+        let dropPos = null; // 'above' | 'below' | 'into'
+
+        const clearIndicators = () => {
+          list.querySelectorAll('.layer-item').forEach((el) => el.classList.remove('drop-above', 'drop-below', 'drop-into', 'dragging'));
+        };
+
+        const onMove = (me) => {
+          if (!didDrag && Math.abs(me.clientY - startY) < 5) return;
+          didDrag = true;
+          clearIndicators();
+          item.classList.add('dragging');
+          const elUnder = document.elementFromPoint(me.clientX, me.clientY)?.closest('.layer-item');
+          if (!elUnder || elUnder === item) { dropTargetId = null; dropPos = null; return; }
+          const tid = elUnder.dataset.layerId;
+          const targetLayer = state.layers.find((l) => l.id === tid);
+          if (!targetLayer) return;
+          const rect = elUnder.getBoundingClientRect();
+          const relY = (me.clientY - rect.top) / Math.max(1, rect.height);
+          dropTargetId = tid;
+          if (targetLayer.type === 'folder' && relY > 0.25 && relY < 0.75) {
+            dropPos = 'into';
+            elUnder.classList.add('drop-into');
+          } else if (relY < 0.5) {
+            dropPos = 'above';
+            elUnder.classList.add('drop-above');
+          } else {
+            dropPos = 'below';
+            elUnder.classList.add('drop-below');
+          }
+        };
+
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          clearIndicators();
+          if (didDrag && dropTargetId && dropPos) {
+            moveLayersByDrag(layer.id, dropTargetId, dropPos);
+          }
+        };
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+
+      item.addEventListener('click', (e) => {
+        if (didDrag) { didDrag = false; return; }
+        if (state.transform.active && state.transform.layerId !== layer.id) applyFreeTransform();
+
+        if (e.shiftKey && state.layerSelectionAnchorId) {
+          const idxA = visibleOrder.indexOf(state.layerSelectionAnchorId);
+          const idxB = visibleOrder.indexOf(layer.id);
+          if (idxA >= 0 && idxB >= 0) {
+            const lo = Math.min(idxA, idxB), hi = Math.max(idxA, idxB);
+            state.selectedLayerIds = visibleOrder.slice(lo, hi + 1);
+            state.activeLayerId = layer.id;
+          }
+        } else if (e.ctrlKey || e.metaKey) {
+          const cur = new Set(getSelectedLayerSet());
+          if (cur.has(layer.id) && cur.size > 1) cur.delete(layer.id);
+          else cur.add(layer.id);
+          state.selectedLayerIds = Array.from(cur);
+          state.activeLayerId = layer.id;
+          state.layerSelectionAnchorId = layer.id;
+        } else {
+          state.selectedLayerIds = [layer.id];
+          state.activeLayerId = layer.id;
+          state.layerSelectionAnchorId = layer.id;
+        }
+        syncLayerControls();
+        renderLayersUI();
+      });
+
       list.appendChild(item);
     }
     syncLayerControls();
+  }
+
+  function startRenameLayer(layerId) {
+    const layer = state.layers.find((l) => l.id === layerId);
+    const row = document.querySelector(`.layer-item[data-layer-id="${layerId}"]`);
+    const nameEl = row?.querySelector('.layer-name');
+    if (!layer || !nameEl) return;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = layer.name;
+    input.style.width = '100%';
+    input.style.padding = '2px 4px';
+    nameEl.replaceWith(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const commit = () => {
+      if (done) return;
+      done = true;
+      const v = input.value.trim();
+      if (v && v !== layer.name) {
+        layer.name = v;
+        pushHistory('Переименование');
+        markDirty();
+      }
+      renderLayersUI();
+    };
+    input.addEventListener('blur', commit);
+    input.addEventListener('keydown', (ke) => {
+      if (ke.key === 'Enter') input.blur();
+      if (ke.key === 'Escape') { done = true; renderLayersUI(); }
+    });
+  }
+
+  function renameActiveLayer() {
+    const a = getActiveLayer();
+    if (a) startRenameLayer(a.id);
+  }
+
+  function moveLayersByDrag(draggedId, targetId, pos) {
+    if (draggedId === targetId) return;
+    if (state.transform.active) applyFreeTransform();
+    const selSet = getSelectedLayerSet();
+    const movingSeeds = selSet.has(draggedId) ? Array.from(selSet) : [draggedId];
+    const movingSet = new Set(movingSeeds);
+    for (const id of movingSeeds) {
+      const l = state.layers.find((x) => x.id === id);
+      if (l && l.type === 'folder') {
+        for (const did of getDescendantIds(l.id)) movingSet.add(did);
+      }
+    }
+    if (movingSet.has(targetId)) return; // Prevent dropping folder into itself/descendant
+
+    const targetLayer = state.layers.find((l) => l.id === targetId);
+    if (!targetLayer) return;
+
+    const movingItems = state.layers.filter((l) => movingSet.has(l.id));
+    const remaining = state.layers.filter((l) => !movingSet.has(l.id));
+
+    // Determine new parentId for top-level roots of the moved set
+    const newParentId = pos === 'into' ? targetLayer.id : (targetLayer.parentId || null);
+    for (const m of movingItems) {
+      if (!m.parentId || !movingSet.has(m.parentId)) {
+        m.parentId = newParentId;
+      }
+    }
+    if (pos === 'into') targetLayer.collapsed = false;
+
+    const tIdx = remaining.findIndex((l) => l.id === targetId);
+    // Remember: state.layers is bottom-to-top (end of array = top of visual list)
+    // 'above' in visual list = insert AFTER target (tIdx + 1)
+    // 'below' or 'into' = insert BEFORE target (tIdx) so children sit visually below folder header
+    const insertIdx = pos === 'above' ? tIdx + 1 : tIdx;
+    remaining.splice(Math.max(0, insertIdx), 0, ...movingItems);
+    state.layers = remaining;
+
+    pushHistory('Порядок слоёв');
+    renderLayersUI();
+    scheduleComposite();
+    markDirty();
   }
 
   function syncLayerControls() {
@@ -920,37 +1224,104 @@
     $('selLayerBlend').value = active.blendMode || 'source-over';
     const opPct = Math.round(active.opacity * 100);
     $('rngLayerOpacity').value = opPct;
+    if ($('numLayerOpacity')) $('numLayerOpacity').value = opPct;
     $('valLayerOpacity').textContent = opPct + '%';
   }
 
   function addLayer(name = null) {
     if (state.transform.active) applyFreeTransform();
-    const layer = createLayerObject(name || `Слой ${state.layers.length + 1}`, state.project.width, state.project.height);
+    const active = getActiveLayer();
+    const layer = createLayerObject(name || `Слой ${state.layers.length + 1}`, state.project.width, state.project.height, null, 'layer');
+    if (active) {
+      layer.parentId = active.type === 'folder' ? active.id : (active.parentId || null);
+      if (active.type === 'folder') active.collapsed = false;
+    }
     const activeIdx = state.layers.findIndex((l) => l.id === state.activeLayerId);
-    state.layers.splice(activeIdx >= 0 ? activeIdx + 1 : state.layers.length, 0, layer);
+    const insertIdx = active?.type === 'folder' ? Math.max(0, activeIdx) : (activeIdx >= 0 ? activeIdx + 1 : state.layers.length);
+    state.layers.splice(insertIdx, 0, layer);
     state.activeLayerId = layer.id;
+    state.selectedLayerIds = [layer.id];
+    state.layerSelectionAnchorId = layer.id;
     pushHistory('Новый слой'); renderLayersUI(); scheduleComposite(); markDirty();
     return layer;
+  }
+
+  function addFolder(name = null) {
+    if (state.transform.active) applyFreeTransform();
+    const folderCount = state.layers.filter((l) => l.type === 'folder').length;
+    const folder = createLayerObject(name || `Папка ${folderCount + 1}`, 1, 1, null, 'folder');
+    const activeIdx = state.layers.findIndex((l) => l.id === state.activeLayerId);
+    state.layers.splice(activeIdx >= 0 ? activeIdx + 1 : state.layers.length, 0, folder);
+    state.activeLayerId = folder.id;
+    state.selectedLayerIds = [folder.id];
+    state.layerSelectionAnchorId = folder.id;
+    pushHistory('Новая папка'); renderLayersUI(); markDirty();
+    return folder;
+  }
+
+  function groupSelectedLayersIntoFolder() {
+    if (state.transform.active) applyFreeTransform();
+    const selSet = getSelectedLayerSet();
+    if (!selSet.size) return;
+    const selectedIndices = [];
+    state.layers.forEach((l, i) => { if (selSet.has(l.id)) selectedIndices.push(i); });
+    if (!selectedIndices.length) return;
+
+    const topIdx = Math.max(...selectedIndices);
+    const topLayer = state.layers[topIdx];
+    const folderCount = state.layers.filter((l) => l.type === 'folder').length;
+    const folder = createLayerObject(`Группа ${folderCount + 1}`, 1, 1, null, 'folder');
+    folder.parentId = topLayer.parentId || null;
+
+    // Extract selected items (and descendants of any selected folder) in order
+    const moveSet = new Set(selSet);
+    for (const id of selSet) {
+      const l = state.layers.find((x) => x.id === id);
+      if (l?.type === 'folder') getDescendantIds(l.id).forEach((d) => moveSet.add(d));
+    }
+    const moved = state.layers.filter((l) => moveSet.has(l.id));
+    for (const m of moved) {
+      if (!m.parentId || !moveSet.has(m.parentId)) m.parentId = folder.id;
+    }
+    const anchorAfter = state.layers[topIdx + 1]?.id || null;
+    state.layers = state.layers.filter((l) => !moveSet.has(l.id));
+    const insertAt = anchorAfter ? state.layers.findIndex((l) => l.id === anchorAfter) : state.layers.length;
+    state.layers.splice(insertAt < 0 ? state.layers.length : insertAt, 0, ...moved, folder);
+
+    state.activeLayerId = folder.id;
+    state.selectedLayerIds = [folder.id];
+    state.layerSelectionAnchorId = folder.id;
+    pushHistory('Группировка в папку'); renderLayersUI(); scheduleComposite(); markDirty();
   }
 
   function duplicateActiveLayer() {
     if (state.transform.active) applyFreeTransform();
     const active = getActiveLayer(); if (!active) return;
-    const copy = createLayerObject(active.name + ' копия', state.project.width, state.project.height);
-    copy.opacity = active.opacity; copy.blendMode = active.blendMode; copy.visible = active.visible;
-    copy.ctx.drawImage(active.canvas, 0, 0);
+    const copy = createLayerObject(active.name + ' копия', state.project.width, state.project.height, null, active.type || 'layer');
+    copy.opacity = active.opacity; copy.blendMode = active.blendMode; copy.visible = active.visible; copy.parentId = active.parentId || null;
+    if (copy.type !== 'folder') copy.ctx.drawImage(active.canvas, 0, 0);
     state.layers.splice(state.layers.indexOf(active) + 1, 0, copy);
     state.activeLayerId = copy.id;
+    state.selectedLayerIds = [copy.id];
     pushHistory('Дубликат слоя'); renderLayersUI(); scheduleComposite(); markDirty();
   }
 
   function deleteActiveLayer() {
     if (state.transform.active) applyFreeTransform();
-    if (state.layers.length <= 1) { showToast('Нельзя удалить единственный слой', true); return; }
-    const idx = state.layers.findIndex((l) => l.id === state.activeLayerId);
-    state.layers.splice(idx, 1);
-    state.activeLayerId = state.layers[Math.max(0, idx - 1)].id;
-    pushHistory('Удаление слоя'); renderLayersUI(); scheduleComposite(); markDirty();
+    const selSet = getSelectedLayerSet();
+    const delSet = new Set(selSet);
+    for (const id of selSet) {
+      const l = state.layers.find((x) => x.id === id);
+      if (l?.type === 'folder') getDescendantIds(l.id).forEach((d) => delSet.add(d));
+    }
+    const remainingRaster = state.layers.filter((l) => !delSet.has(l.id) && l.type !== 'folder');
+    if (!remainingRaster.length) { showToast('Должен остаться хотя бы один слой', true); return; }
+    state.layers = state.layers.filter((l) => !delSet.has(l.id));
+    const fallback = state.layers[state.layers.length - 1];
+    state.activeLayerId = fallback.id;
+    state.selectedLayerIds = [fallback.id];
+    state.layerSelectionAnchorId = fallback.id;
+    pushHistory('Удаление слоёв'); renderLayersUI(); scheduleComposite(); markDirty();
   }
 
   function moveActiveLayer(dir) {
@@ -967,9 +1338,10 @@
     const idx = state.layers.findIndex((l) => l.id === state.activeLayerId);
     if (idx <= 0) { showToast('Нет нижнего слоя', true); return; }
     const top = state.layers[idx], bottom = state.layers[idx - 1];
+    if (top.type === 'folder' || bottom.type === 'folder') { showToast('Выберите обычный слой над другим слоем', true); return; }
     bottom.ctx.save(); bottom.ctx.globalAlpha = top.opacity; bottom.ctx.globalCompositeOperation = top.blendMode || 'source-over';
     bottom.ctx.drawImage(top.canvas, (top.x || 0) - (bottom.x || 0), (top.y || 0) - (bottom.y || 0)); bottom.ctx.restore();
-    state.layers.splice(idx, 1); state.activeLayerId = bottom.id;
+    state.layers.splice(idx, 1); state.activeLayerId = bottom.id; state.selectedLayerIds = [bottom.id];
     pushHistory('Объединение'); renderLayersUI(); scheduleComposite(); markDirty();
   }
 
@@ -977,52 +1349,358 @@
     if (state.transform.active) applyFreeTransform();
     const merged = createLayerObject('Фон', state.project.width, state.project.height);
     for (const l of state.layers) {
-      if (!l.visible) continue;
-      merged.ctx.save(); merged.ctx.globalAlpha = l.opacity; merged.ctx.globalCompositeOperation = l.blendMode || 'source-over';
+      if (l.type === 'folder' || !isLayerVisible(l)) continue;
+      merged.ctx.save(); merged.ctx.globalAlpha = getLayerEffectiveOpacity(l); merged.ctx.globalCompositeOperation = l.blendMode || 'source-over';
       merged.ctx.drawImage(l.canvas, l.x || 0, l.y || 0); merged.ctx.restore();
     }
-    state.layers = [merged]; state.activeLayerId = merged.id;
+    state.layers = [merged]; state.activeLayerId = merged.id; state.selectedLayerIds = [merged.id];
     pushHistory('Сведение'); renderLayersUI(); scheduleComposite(); markDirty();
   }
 
   async function exportActiveLayerPng() {
-    const active = getActiveLayer(); if (!active) return;
+    const active = getActiveLayer(); if (!active || active.type === 'folder') { showToast('Выберите обычный слой', true); return; }
     downloadBlob(await canvasToBlob(active.canvas, 'image/png'), `${state.project.name}_${active.name}.png`);
     showToast(`Слой «${active.name}» сохранён`);
   }
 
   /* =========================================================
-     8. UNDO / REDO
+     7.5. DISK STORAGE (OPFS History + 1 Autosave + 3 Backups)
   ========================================================= */
-  function captureSnapshot(label = 'Действие') {
+  const DiskCache = (() => {
+    let opfsRoot = null;
+    let opfsReady = false;
+    let userDirHandle = null;
+    let lastBackupAt = 0;
+    const BACKUP_INTERVAL_MS = 90000; // Rotate 3 backups every 90s or on manual Ctrl+S
+
+    async function ensureOpfs() {
+      if (opfsReady) return opfsRoot;
+      opfsReady = true;
+      try {
+        if (navigator.storage && typeof navigator.storage.getDirectory === 'function') {
+          opfsRoot = await navigator.storage.getDirectory();
+        }
+      } catch { opfsRoot = null; }
+      return opfsRoot;
+    }
+
+    async function getSubDir(root, parts) {
+      let cur = root;
+      for (const p of parts) cur = await cur.getDirectoryHandle(p, { create: true });
+      return cur;
+    }
+
+    async function writeFileToDir(dir, name, data) {
+      const fh = await dir.getFileHandle(name, { create: true });
+      const w = await fh.createWritable();
+      await w.write(data);
+      await w.close();
+    }
+
+    async function readFileFromDir(dir, name) {
+      try {
+        const fh = await dir.getFileHandle(name);
+        return await fh.getFile();
+      } catch { return null; }
+    }
+
+    async function writeHistBlob(key, blob) {
+      const root = await ensureOpfs();
+      if (!root || !blob) return false;
+      try {
+        const dir = await getSubDir(root, ['velora_hist']);
+        await writeFileToDir(dir, key + '.png', blob);
+        return true;
+      } catch { return false; }
+    }
+
+    async function readHistBlob(key) {
+      const root = await ensureOpfs();
+      if (!root || !key) return null;
+      try {
+        const dir = await getSubDir(root, ['velora_hist']);
+        return await readFileFromDir(dir, key + '.png');
+      } catch { return null; }
+    }
+
+    async function deleteHistBlob(key) {
+      const root = await ensureOpfs();
+      if (!root || !key) return;
+      try {
+        const dir = await getSubDir(root, ['velora_hist']);
+        await dir.removeEntry(key + '.png');
+      } catch {}
+    }
+
+    async function rotateAndWriteSaves(dir, basePrefix, jsonStr, forceBackup) {
+      const mainName = `${basePrefix}autosave.velora`;
+      const b1 = `${basePrefix}backup_1.velora`;
+      const b2 = `${basePrefix}backup_2.velora`;
+      const b3 = `${basePrefix}backup_3.velora`;
+
+      const now = Date.now();
+      const shouldRotate = forceBackup || (now - lastBackupAt >= BACKUP_INTERVAL_MS);
+      if (shouldRotate) {
+        const prevMain = await readFileFromDir(dir, mainName);
+        if (prevMain && prevMain.size > 20) {
+          const prevB2 = await readFileFromDir(dir, b2);
+          if (prevB2) await writeFileToDir(dir, b3, prevB2);
+          const prevB1 = await readFileFromDir(dir, b1);
+          if (prevB1) await writeFileToDir(dir, b2, prevB1);
+          await writeFileToDir(dir, b1, prevMain);
+          lastBackupAt = now;
+        }
+      }
+      await writeFileToDir(dir, mainName, jsonStr);
+    }
+
+    async function saveProjectFiles(projectId, projectName, dataObj, forceBackup = false) {
+      const jsonStr = JSON.stringify(dataObj);
+      const safeName = (projectName || 'project').replace(/[^\w\-\u0400-\u04FF]+/g, '_');
+
+      // 1. Always save 1 autosave + 3 rotating backups to OPFS disk
+      const root = await ensureOpfs();
+      if (root) {
+        try {
+          const dir = await getSubDir(root, ['velora_saves', projectId]);
+          await rotateAndWriteSaves(dir, '', jsonStr, forceBackup);
+        } catch {}
+      }
+
+      // 2. If user connected a real folder on Chromebook/Desktop, sync 1 autosave + 3 backups there too
+      if (userDirHandle) {
+        try {
+          const sub = await getSubDir(userDirHandle, [safeName]);
+          await rotateAndWriteSaves(sub, safeName + '_', jsonStr, forceBackup);
+        } catch {}
+      }
+    }
+
+    async function listBackups(projectId) {
+      const root = await ensureOpfs();
+      if (!root) return [];
+      const out = [];
+      try {
+        const dir = await getSubDir(root, ['velora_saves', projectId]);
+        const slots = [
+          { file: 'autosave.velora', label: 'Основное автосохранение' },
+          { file: 'backup_1.velora', label: 'Бэкап #1 (свежий)' },
+          { file: 'backup_2.velora', label: 'Бэкап #2' },
+          { file: 'backup_3.velora', label: 'Бэкап #3 (старый)' }
+        ];
+        for (const s of slots) {
+          const f = await readFileFromDir(dir, s.file);
+          if (f) out.push({ ...s, size: f.size, lastModified: f.lastModified, fileObj: f });
+        }
+      } catch {}
+      return out;
+    }
+
+    async function pickRealFolder() {
+      if (typeof window.showDirectoryPicker !== 'function') {
+        showToast('Выбор папки не поддерживается в этом окне; OPFS-диск уже работает автоматически', true);
+        return null;
+      }
+      try {
+        userDirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        if ($('diskFolderStatus')) $('diskFolderStatus').textContent = `OPFS-диск активен · Папка: ${userDirHandle.name}`;
+        showToast(`Папка «${userDirHandle.name}» подключена (1 авто + 3 бэкапа)`);
+        await saveCurrentProjectToDB(true, true);
+        return userDirHandle;
+      } catch (e) {
+        if (e.name !== 'AbortError') showToast('Не удалось подключить папку', true);
+        return null;
+      }
+    }
+
     return {
-      label, width: state.project.width, height: state.project.height, activeLayerId: state.activeLayerId,
+      ensureOpfs, writeHistBlob, readHistBlob, deleteHistBlob,
+      saveProjectFiles, listBackups, pickRealFolder,
+      getFolderName: () => userDirHandle?.name || null
+    };
+  })();
+
+  /* =========================================================
+     8. UNDO / REDO (CPU-RAM Blob History + GPU Wipe Recovery)
+  ========================================================= */
+  const _probeCanvas = document.createElement('canvas');
+  _probeCanvas.width = 16; _probeCanvas.height = 16;
+  const _probeCtx = _probeCanvas.getContext('2d', { willReadFrequently: true });
+  const lastKnownGoodBlobs = new Map(); // layerId -> { blob, width, height, hasContent }
+  let isRestoringHistory = false;
+
+  function canvasHasContent(canvas) {
+    if (!canvas || canvas.width < 1 || canvas.height < 1) return false;
+    try {
+      _probeCtx.clearRect(0, 0, 16, 16);
+      _probeCtx.drawImage(canvas, 0, 0, 16, 16);
+      const d = _probeCtx.getImageData(0, 0, 16, 16).data;
+      for (let i = 3; i < d.length; i += 4) {
+        if (d[i] > 0) return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  function freeCanvasMemory(c) {
+    if (!c) return;
+    try { c.width = 0; c.height = 0; } catch {}
+  }
+
+  async function drawBlobToCtx(blob, ctx) {
+    if (!blob || !ctx) return;
+    if (typeof createImageBitmap === 'function') {
+      const bmp = await createImageBitmap(blob);
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close?.();
+    } else {
+      const url = URL.createObjectURL(blob);
+      try {
+        const img = await loadImageFromUrl(url);
+        ctx.drawImage(img, 0, 0);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+  }
+
+  function encodeLayerToHistoryEntry(l, prevEntry, forceEncode) {
+    const base = {
+      id: l.id, name: l.name, type: l.type || 'layer', parentId: l.parentId || null, collapsed: !!l.collapsed,
+      visible: l.visible, opacity: l.opacity, blendMode: l.blendMode, x: l.x || 0, y: l.y || 0,
+      width: l.canvas.width, height: l.canvas.height, blob: null, _tempCanvas: null
+    };
+    if (base.type === 'folder') return base;
+
+    if (!forceEncode && prevEntry && prevEntry.blob && prevEntry.width === base.width && prevEntry.height === base.height) {
+      base.blob = prevEntry.blob;
+      return base;
+    }
+
+    // Keep temporary canvas only until async PNG Blob compression completes (~15ms), then free GPU backing store
+    const c = document.createElement('canvas');
+    c.width = l.canvas.width; c.height = l.canvas.height;
+    c.getContext('2d').drawImage(l.canvas, 0, 0);
+    base._tempCanvas = c;
+    const hasContent = canvasHasContent(l.canvas);
+
+    c.toBlob(async (blob) => {
+      if (blob) {
+        lastKnownGoodBlobs.set(l.id, { blob, width: base.width, height: base.height, hasContent });
+        const dKey = `${state.project.id}_${l.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const ok = await DiskCache.writeHistBlob(dKey, blob);
+        if (ok) { base.diskKey = dKey; base.blob = null; }
+        else { base.blob = blob; }
+      }
+      if (base._tempCanvas) {
+        freeCanvasMemory(base._tempCanvas);
+        base._tempCanvas = null;
+      }
+    }, 'image/png');
+
+    return base;
+  }
+
+  function captureSnapshot(label = 'Действие') {
+    const prevSnap = state.history[state.historyIndex];
+    const prevMap = new Map((prevSnap?.layers || []).map((pl) => [pl.id, pl]));
+    const allChanged = ['Создан', 'Открыт', 'Открыто изображение', 'Размер холста', 'Кадрирование', 'Отразить', 'Сведение'].includes(label)
+      || label.startsWith('Поворот') || label.startsWith('Импорт');
+
+    return {
+      label, width: state.project.width, height: state.project.height,
+      activeLayerId: state.activeLayerId, selectedLayerIds: [...(state.selectedLayerIds || [])],
       layers: state.layers.map((l) => {
-        const c = document.createElement('canvas'); c.width = l.canvas.width; c.height = l.canvas.height;
-        c.getContext('2d').drawImage(l.canvas, 0, 0);
-        return { id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, blendMode: l.blendMode, x: l.x || 0, y: l.y || 0, canvas: c };
+        const prev = prevMap.get(l.id);
+        const force = allChanged || !prev || l.id === state.activeLayerId;
+        return encodeLayerToHistoryEntry(l, prev, force);
       })
     };
   }
 
   function pushHistory(label = 'Действие') {
-    if (state.historyIndex < state.history.length - 1) state.history = state.history.slice(0, state.historyIndex + 1);
+    if (state.historyIndex < state.history.length - 1) {
+      const dropped = state.history.slice(state.historyIndex + 1);
+      dropped.forEach((s) => s.layers?.forEach((sl) => { freeCanvasMemory(sl._tempCanvas); if (sl.diskKey) DiskCache.deleteHistBlob(sl.diskKey); }));
+      state.history = state.history.slice(0, state.historyIndex + 1);
+    }
     state.history.push(captureSnapshot(label));
-    if (state.history.length > state.maxHistory) state.history.shift();
+    if (state.history.length > state.maxHistory) {
+      const old = state.history.shift();
+      old?.layers?.forEach((sl) => { freeCanvasMemory(sl._tempCanvas); if (sl.diskKey) DiskCache.deleteHistBlob(sl.diskKey); });
+    }
     state.historyIndex = state.history.length - 1;
     updateHistoryStatus();
   }
 
-  function restoreSnapshot(snap) {
-    if (!snap) return;
-    if (snap.width !== state.project.width || snap.height !== state.project.height) setCanvasDimensions(snap.width, snap.height);
-    state.layers = snap.layers.map((l) => {
-      const c = document.createElement('canvas'); c.width = l.canvas.width; c.height = l.canvas.height;
-      const ctx = c.getContext('2d'); ctx.drawImage(l.canvas, 0, 0);
-      return { id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, blendMode: l.blendMode, x: l.x || 0, y: l.y || 0, canvas: c, ctx };
-    });
-    state.activeLayerId = snap.activeLayerId;
-    renderLayersUI(); scheduleComposite(); markDirty();
+  async function restoreSnapshot(snap) {
+    if (!snap || isRestoringHistory) return;
+    isRestoringHistory = true;
+    try {
+      const oldLayers = state.layers;
+      if (snap.width !== state.project.width || snap.height !== state.project.height) setCanvasDimensions(snap.width, snap.height);
+
+      const restored = [];
+      for (const l of snap.layers) {
+        const c = document.createElement('canvas');
+        c.width = l.width || (l.type === 'folder' ? 1 : state.project.width);
+        c.height = l.height || (l.type === 'folder' ? 1 : state.project.height);
+        const ctx = c.getContext('2d');
+        if (l.type !== 'folder') {
+          if (l._tempCanvas) ctx.drawImage(l._tempCanvas, 0, 0);
+          else if (l.blob) await drawBlobToCtx(l.blob, ctx);
+          else if (l.diskKey) {
+            const diskBlob = await DiskCache.readHistBlob(l.diskKey);
+            if (diskBlob) await drawBlobToCtx(diskBlob, ctx);
+          }
+        }
+        restored.push({
+          id: l.id, name: l.name, type: l.type || 'layer', parentId: l.parentId || null, collapsed: !!l.collapsed,
+          visible: l.visible, opacity: l.opacity, blendMode: l.blendMode, x: l.x || 0, y: l.y || 0, canvas: c, ctx
+        });
+      }
+      oldLayers.forEach((ol) => freeCanvasMemory(ol.canvas));
+      state.layers = restored;
+      state.activeLayerId = snap.activeLayerId;
+      state.selectedLayerIds = snap.selectedLayerIds ? [...snap.selectedLayerIds] : [snap.activeLayerId];
+      renderLayersUI(); scheduleComposite(); markDirty();
+    } finally {
+      isRestoringHistory = false;
+    }
+  }
+
+  let isRecoveringGpu = false;
+  async function checkAndRecoverGpuWipe() {
+    if (isRecoveringGpu || isRestoringHistory || !state.layers.length) return false;
+    const broken = [];
+    for (const l of state.layers) {
+      if (l.type === 'folder') continue;
+      const backup = lastKnownGoodBlobs.get(l.id);
+      if (backup && backup.hasContent && !canvasHasContent(l.canvas)) {
+        broken.push({ layer: l, backup });
+      }
+    }
+    if (!broken.length) return false;
+
+    isRecoveringGpu = true;
+    try {
+      for (const { layer, backup } of broken) {
+        const fresh = document.createElement('canvas');
+        fresh.width = backup.width || state.project.width;
+        fresh.height = backup.height || state.project.height;
+        const fctx = fresh.getContext('2d');
+        await drawBlobToCtx(backup.blob, fctx);
+        freeCanvasMemory(layer.canvas);
+        layer.canvas = fresh;
+        layer.ctx = fctx;
+      }
+      renderLayersUI();
+      scheduleComposite();
+      showToast(`Восстановлено слоёв после сброса GPU-памяти: ${broken.length}`);
+      return true;
+    } finally {
+      isRecoveringGpu = false;
+    }
   }
 
   function undo() { if (state.historyIndex > 0) { state.historyIndex--; restoreSnapshot(state.history[state.historyIndex]); updateHistoryStatus(); } }
@@ -1363,6 +2041,7 @@
     const r = state.crop.rect; if (!r || r.w < 4 || r.h < 4) return;
     const nw = Math.round(r.w), nh = Math.round(r.h), sx = Math.round(r.x), sy = Math.round(r.y);
     for (const layer of state.layers) {
+      if (layer.type === 'folder') continue;
       const nc = document.createElement('canvas'); nc.width = nw; nc.height = nh;
       nc.getContext('2d').drawImage(layer.canvas, -sx, -sy);
       layer.canvas = nc; layer.ctx = nc.getContext('2d');
@@ -1990,16 +2669,16 @@
       clearSelection(); state.selection.pathPoints = [pt]; isDrawingStroke = true; drawSelectionOverlay(); return;
     }
 
-    if (state.tool === 'shape' || state.tool === 'gradient') { shapeStart = pt; isDrawingStroke = true; return; }
+    if (state.tool === 'shape' || state.tool === 'gradient') { const a = getActiveLayer(); if (!a || a.type === 'folder') { showToast('Выберите обычный слой (не папку)', true); return; } shapeStart = pt; isDrawingStroke = true; return; }
 
     if (state.tool === 'move') {
-      const active = getActiveLayer(); if (!active) return;
+      const active = getActiveLayer(); if (!active || active.type === 'folder') { showToast('Выберите обычный слой (не папку)', true); return; }
       moveStart = pt;
       moveStartLayerPos = { x: active.x || 0, y: active.y || 0 };
       moveLayerSnapshot = true; isDrawingStroke = true; return;
     }
 
-    const active = getActiveLayer(); if (!active) return;
+    const active = getActiveLayer(); if (!active || active.type === 'folder') { showToast('Выберите обычный слой (не папку)', true); return; }
     if (['brush', 'pencil', 'mixerBrush'].includes(state.tool) && (state.recentColors[0] !== state.fgColor)) pushRecentColor(state.fgColor);
     isDrawingStroke = true; distRemainder = 0; lastPt = pt; smoothPt = pt;
 
@@ -2342,12 +3021,13 @@
     if (p.size) state.brush.size = p.size;
 
     $('optSize').value = state.brush.size; if ($('optSizeNum')) $('optSizeNum').value = state.brush.size; $('optSizeVal').textContent = state.brush.size + 'px';
-    $('optHardness').value = state.brush.hardness; $('optHardnessVal').textContent = state.brush.hardness + '%';
-    $('rngSpacing').value = state.brush.spacing; $('valSpacing').textContent = state.brush.spacing + '%';
-    $('rngScatter').value = state.brush.scatter; $('valScatter').textContent = state.brush.scatter + '%';
-    $('rngRoundness').value = Math.round(state.brush.roundness * 100); $('valRoundness').textContent = Math.round(state.brush.roundness * 100) + '%';
-    $('rngSizeJitter').value = state.brush.sizeJitter; $('valSizeJitter').textContent = state.brush.sizeJitter + '%';
-    $('rngAngleJitter').value = state.brush.angleJitter; $('valAngleJitter').textContent = state.brush.angleJitter + '°';
+    $('optHardness').value = state.brush.hardness; if ($('optHardnessNum')) $('optHardnessNum').value = state.brush.hardness; $('optHardnessVal').textContent = state.brush.hardness + '%';
+    $('rngSpacing').value = state.brush.spacing; if ($('numSpacing')) $('numSpacing').value = state.brush.spacing; $('valSpacing').textContent = state.brush.spacing + '%';
+    $('rngScatter').value = state.brush.scatter; if ($('numScatter')) $('numScatter').value = state.brush.scatter; $('valScatter').textContent = state.brush.scatter + '%';
+    const rndPct = Math.round(state.brush.roundness * 100);
+    $('rngRoundness').value = rndPct; if ($('numRoundness')) $('numRoundness').value = rndPct; $('valRoundness').textContent = rndPct + '%';
+    $('rngSizeJitter').value = state.brush.sizeJitter; if ($('numSizeJitter')) $('numSizeJitter').value = state.brush.sizeJitter; $('valSizeJitter').textContent = state.brush.sizeJitter + '%';
+    $('rngAngleJitter').value = state.brush.angleJitter; if ($('numAngleJitter')) $('numAngleJitter').value = state.brush.angleJitter; $('valAngleJitter').textContent = state.brush.angleJitter + '°';
     $('chkFollowDir').checked = state.brush.followDirection;
 
     renderBrushPresets();
@@ -2447,7 +3127,7 @@
   ========================================================= */
   function setCanvasDimensions(w, h) {
     state.project.width = w; state.project.height = h;
-    displayCanvas.width = w; displayCanvas.height = h; overlayCanvas.width = w; overlayCanvas.height = h; if (onionCanvas) { onionCanvas.width = w; onionCanvas.height = h; }
+    displayCanvas.width = w; displayCanvas.height = h; overlayCanvas.width = w; overlayCanvas.height = h;
     $('statusDims').textContent = `${w} × ${h} px (${state.project.dpi} DPI)`;
   }
 
@@ -2455,18 +3135,21 @@
     state.project = { id: uid(), name, width: w, height: h, dpi };
     $('projectTitleInput').value = name;
     setCanvasDimensions(w, h);
-    const layer = createLayerObject('Фон', w, h, bg);
-    state.layers = [layer]; state.activeLayerId = layer.id;
-    state.animation.frames = []; state.animation.current = 0;
-    clearSelection(); state.history = []; state.historyIndex = -1;
-    pushHistory('Создан'); state.animation.frames = [captureAnimationFrame('Кадр 1')]; state.animation.current = 0;
-    renderLayersUI(); zoomToFit(); scheduleComposite(); saveCurrentProjectToDB(true);
+    const bgLayer = createLayerObject('Фон', w, h, bg);
+    const firstLayer = createLayerObject('Слой 1', w, h, 'transparent');
+    state.layers = [bgLayer, firstLayer];
+    state.activeLayerId = firstLayer.id;
+    state.selectedLayerIds = [firstLayer.id];
+    state.layerSelectionAnchorId = firstLayer.id;
+    lastKnownGoodBlobs.clear(); clearSelection(); state.history = []; state.historyIndex = -1;
+    pushHistory('Создан'); renderLayersUI(); zoomToFit(); scheduleComposite(); saveCurrentProjectToDB(true);
   }
 
   function resizeCurrentCanvas(newW, newH, newDpi, mode) {
     const oldW = state.project.width, oldH = state.project.height;
     state.project.dpi = newDpi;
     for (const layer of state.layers) {
+      if (layer.type === 'folder') continue;
       const nc = document.createElement('canvas'); nc.width = newW; nc.height = newH;
       const nctx = nc.getContext('2d');
       if (mode === 'scale') nctx.drawImage(layer.canvas, 0, 0, newW, newH);
@@ -2488,6 +3171,7 @@
     const cos = Math.cos(rad), sin = Math.sin(rad);
 
     for (const layer of state.layers) {
+      if (layer.type === 'folder') continue;
       const lw = layer.canvas.width, lh = layer.canvas.height;
       const rw = swap ? lh : lw, rh = swap ? lw : lh;
       const tmp = document.createElement('canvas'); tmp.width = rw; tmp.height = rh;
@@ -2521,6 +3205,7 @@
     if (state.transform.active) applyFreeTransform();
     const w = state.project.width, h = state.project.height;
     for (const layer of state.layers) {
+      if (layer.type === 'folder') continue;
       const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h;
       const tctx = tmp.getContext('2d');
       tctx.save(); tctx.translate(horizontal ? w : 0, horizontal ? 0 : h);
@@ -2534,7 +3219,7 @@
     saveEditorPrefs();
     state.isDirty = true; $('saveBadge').classList.add('saving'); $('saveStatusText').textContent = 'Изменено';
     clearTimeout(state.autosaveTimer);
-    state.autosaveTimer = setTimeout(() => { syncCurrentAnimationFrame(); saveCurrentProjectToDB(true); renderTimeline(); }, 800);
+    state.autosaveTimer = setTimeout(() => saveCurrentProjectToDB(true), 800);
   }
 
   function serializeProjectObj() {
@@ -2546,18 +3231,18 @@
       format: 'chromastudio-v1', id: state.project.id, name: state.project.name,
       width: state.project.width, height: state.project.height, dpi: state.project.dpi,
       activeLayerId: state.activeLayerId, updatedAt: Date.now(), thumbnail: thumbC.toDataURL('image/png'),
-      layers: state.layers.map((l) => ({ id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, blendMode: l.blendMode, x: l.x || 0, y: l.y || 0, width: l.canvas.width, height: l.canvas.height, dataUrl: l.canvas.toDataURL('image/png') })),
-      animation: state.animation ? { fps: state.animation.fps, current: state.animation.current, onion: state.animation.onion, onionNext: state.animation.onionNext, onionOpacity: state.animation.onionOpacity, frames: state.animation.frames } : null
+      layers: state.layers.map((l) => ({ id: l.id, name: l.name, type: l.type || 'layer', parentId: l.parentId || null, collapsed: !!l.collapsed, visible: l.visible, opacity: l.opacity, blendMode: l.blendMode, x: l.x || 0, y: l.y || 0, width: l.canvas.width, height: l.canvas.height, dataUrl: l.type === 'folder' ? '' : l.canvas.toDataURL('image/png') }))
     };
   }
 
-  async function saveCurrentProjectToDB(silent = false) {
+  async function saveCurrentProjectToDB(silent = false, forceBackup = false) {
+    await checkAndRecoverGpuWipe();
     $('saveBadge').classList.add('saving'); $('saveStatusText').textContent = 'Сохранение...';
-    if (state.animation?.frames?.length) syncCurrentAnimationFrame();
     const data = serializeProjectObj();
     await Storage.saveProject(data); await Storage.setSetting('lastProjectId', data.id);
+    await DiskCache.saveProjectFiles(data.id, data.name, data, !silent || forceBackup);
     state.isDirty = false; $('saveBadge').classList.remove('saving'); $('saveStatusText').textContent = 'Сохранено';
-    if (!silent) showToast('Проект сохранён');
+    if (!silent) showToast('Проект сохранён (авто + бэкап)');
   }
 
   async function loadProjectFromObj(data) {
@@ -2565,17 +3250,15 @@
     $('projectTitleInput').value = state.project.name; setCanvasDimensions(state.project.width, state.project.height);
     const loadedLayers = [];
     for (const l of (data.layers || [])) {
-      const layerObj = createLayerObject(l.name, l.width || state.project.width, l.height || state.project.height);
-      layerObj.id = l.id || uid(); layerObj.visible = l.visible !== false; layerObj.x = l.x || 0; layerObj.y = l.y || 0;
+      const layerObj = createLayerObject(l.name, l.width || state.project.width, l.height || state.project.height, null, l.type || 'layer');
+      layerObj.id = l.id || uid(); layerObj.parentId = l.parentId || null; layerObj.collapsed = !!l.collapsed; layerObj.visible = l.visible !== false; layerObj.x = l.x || 0; layerObj.y = l.y || 0;
       layerObj.opacity = typeof l.opacity === 'number' ? l.opacity : 1; layerObj.blendMode = l.blendMode || 'source-over';
       if (l.dataUrl) { const img = await loadImageFromUrl(l.dataUrl); layerObj.ctx.drawImage(img, 0, 0); }
       loadedLayers.push(layerObj);
     }
     state.layers = loadedLayers.length ? loadedLayers : [createLayerObject('Слой 1', state.project.width, state.project.height)];
     state.activeLayerId = (data.activeLayerId && state.layers.some(l => l.id === data.activeLayerId)) ? data.activeLayerId : state.layers[state.layers.length - 1].id;
-    if (data.animation?.frames?.length) state.animation = { ...state.animation, ...data.animation, playing: false, raf: 0, lastTick: 0 };
-    else state.animation = { frames: [captureAnimationFrame('Кадр 1')], current: 0, fps: 12, playing: false, onion: true, onionPrev: 1, onionNext: false, onionOpacity: 22, loop: true, raf: 0, lastTick: 0 };
-    clearSelection(); state.history = []; state.historyIndex = -1;
+    lastKnownGoodBlobs.clear(); clearSelection(); state.history = []; state.historyIndex = -1;
     pushHistory('Открыт'); renderLayersUI(); zoomToFit(); scheduleComposite();
     await Storage.setSetting('lastProjectId', state.project.id);
   }
@@ -2595,7 +3278,7 @@
     };
     let stackXml = '';
     for (let i = state.layers.length - 1; i >= 0; i--) {
-      const l = state.layers[i], fname = `data/layer_${i}.png`;
+      const l = state.layers[i]; if (l.type === 'folder') continue; const fname = `data/layer_${i}.png`;
       entries.push({ name: fname, data: new Uint8Array(await (await canvasToBlob(l.canvas, 'image/png')).arrayBuffer()) });
       const safeName = l.name.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
       stackXml += `    <layer name="${safeName}" src="${fname}" x="0" y="0" opacity="${l.opacity.toFixed(3)}" visibility="${l.visible ? 'visible' : 'hidden'}" composite-op="${blendToOra[l.blendMode] || 'svg:src-over'}" />\n`;
@@ -2635,7 +3318,7 @@
     $('projectTitleInput').value = state.project.name; setCanvasDimensions(w, h);
     state.layers = layers.length ? layers : [createLayerObject('Слой 1', w, h)];
     state.activeLayerId = state.layers[state.layers.length - 1].id;
-    clearSelection(); state.history = []; state.historyIndex = -1;
+    lastKnownGoodBlobs.clear(); clearSelection(); state.history = []; state.historyIndex = -1;
     pushHistory('Импорт .ora'); renderLayersUI(); zoomToFit(); scheduleComposite();
     await saveCurrentProjectToDB(true); showToast('Файл .ora импортирован');
   }
@@ -2823,6 +3506,39 @@
       });
       actions.append(btnOpen, btnDel); body.append(title, meta, actions); card.append(img, body); grid.appendChild(card);
     }
+
+    const folderName = DiskCache.getFolderName();
+    if ($('diskFolderStatus')) {
+      $('diskFolderStatus').textContent = folderName ? `OPFS-диск активен · Папка: ${folderName}` : 'OPFS-диск активен · Папка на компьютере не подключена';
+    }
+    const bList = $('diskBackupsList');
+    if (bList) {
+      bList.innerHTML = '';
+      const backups = await DiskCache.listBackups(state.project.id);
+      if (!backups.length) {
+        bList.innerHTML = '<div style="font-size:11px;color:var(--text-muted);">Бэкапы появятся после первого сохранения проекта.</div>';
+      } else {
+        for (const b of backups) {
+          const row = document.createElement('div');
+          row.className = 'shortcut-row';
+          const dt = new Date(b.lastModified).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+          const kb = Math.max(1, Math.round(b.size / 1024));
+          row.innerHTML = `<div><strong style="font-size:11.5px;">${b.label}</strong> <span style="font-size:10.5px;color:var(--text-muted);">(${dt} · ${kb} КБ)</span></div>`;
+          const btnR = document.createElement('button');
+          btnR.className = 'pro-btn'; btnR.textContent = 'Восстановить';
+          btnR.addEventListener('click', async () => {
+            try {
+              const parsed = JSON.parse(await b.fileObj.text());
+              await loadProjectFromObj(parsed);
+              closeModal('modalProjects');
+              showToast(`Восстановлено: ${b.label}`);
+            } catch { showToast('Ошибка чтения бэкапа', true); }
+          });
+          row.appendChild(btnR);
+          bList.appendChild(row);
+        }
+      }
+    }
   }
 
   let recordingActionKey = null;
@@ -2904,13 +3620,13 @@
     undo: () => undo(), redo: () => redo(), saveNow: () => saveCurrentProjectToDB(false),
     newProject: () => { if ($('newProjBg')) $('newProjBg').value = activeUiConfig.startupBg || 'transparent'; const [sw, sh] = (activeUiConfig.startupSize || '1280x720').split('x'); if ($('newProjW') && sw) $('newProjW').value = sw; if ($('newProjH') && sh) $('newProjH').value = sh; openModal('modalNewProject'); }, openProjects: () => { renderProjectsModal(); openModal('modalProjects'); },
     exportChroma: () => exportChromaFile(), exportOra: () => exportOpenRaster(),
-    openFile: () => $('hiddenFileInput').click(), importAsLayer: () => $('hiddenLayerInput').click(),
+    openFile: () => $('hiddenFileInput').click(), importAsLayer: () => $('hiddenLayerInput').click(), pickDiskFolder: () => DiskCache.pickRealFolder(),
     exportImage: () => { $('exportFilename').value = state.project.name || 'artwork'; openModal('modalExport'); },
     clearLayer: () => clearSelectedPixels(), deselect: () => clearSelection(), invertSelection: () => invertSelection(),
     resizeCanvas: () => { $('resizeW').value = state.project.width; $('resizeH').value = state.project.height; $('resizeDpi').value = state.project.dpi; openModal('modalResize'); },
     flipCanvasH: () => flipAllLayers(true), flipCanvasV: () => flipAllLayers(false),
     rotateCanvasCW: () => rotateAllLayers(90), rotateCanvasCCW: () => rotateAllLayers(-90), rotateCanvas180: () => rotateAllLayers(180),
-    addLayer: () => addLayer(), duplicateLayer: () => duplicateActiveLayer(),
+    addLayer: () => addLayer(), addFolder: () => addFolder(), groupLayers: () => groupSelectedLayersIntoFolder(), renameLayer: () => renameActiveLayer(), duplicateLayer: () => duplicateActiveLayer(),
     mergeDown: () => mergeLayerDown(), flattenAll: () => flattenAllLayers(),
     exportActiveLayer: () => exportActiveLayerPng(), deleteLayer: () => deleteActiveLayer(),
     brushLarger: () => { const step = state.brush.size < 1 ? 0.1 : state.brush.size < 5 ? 0.5 : 4; setBrushSize(state.brush.size + step); },
@@ -3084,13 +3800,28 @@
       if ($('optSizeVal')) $('optSizeVal').textContent = v + 'px';
       updateCursorAppearance();
     }
+    function bindPair(rngId, numId, valId, min, max, suffix, setter) {
+      const r = $(rngId), n = $(numId), v = $(valId);
+      const apply = (raw, fromNum) => {
+        const parsed = parseFloat(raw);
+        if (Number.isNaN(parsed)) return;
+        const c = clamp(Math.round(parsed), min, max);
+        setter(c);
+        if (r && fromNum) r.value = c;
+        if (n && !fromNum) n.value = c;
+        if (v) v.textContent = c + suffix;
+      };
+      r?.addEventListener('input', (e) => apply(e.target.value, false));
+      n?.addEventListener('input', (e) => apply(e.target.value, true));
+      n?.addEventListener('change', (e) => { const c = clamp(Math.round(parseFloat(e.target.value) || min), min, max); n.value = c; apply(c, true); });
+    }
     $('optSize').addEventListener('input', (e) => setBrushSize(e.target.value));
     $('optSizeNum')?.addEventListener('input', (e) => setBrushSize(e.target.value));
-    $('optOpacity').addEventListener('input', (e) => { state.brush.opacity = parseInt(e.target.value, 10); $('optOpacityVal').textContent = state.brush.opacity + '%'; });
-    $('optHardness').addEventListener('input', (e) => { state.brush.hardness = parseInt(e.target.value, 10); $('optHardnessVal').textContent = state.brush.hardness + '%'; });
-    $('optSmoothing').addEventListener('input', (e) => { state.brush.smoothing = parseInt(e.target.value, 10); $('optSmoothingVal').textContent = state.brush.smoothing + '%'; });
-    $('optStrength').addEventListener('input', (e) => { state.strength = parseInt(e.target.value, 10); $('optStrengthVal').textContent = state.strength + '%'; });
-    $('optTolerance').addEventListener('input', (e) => { state.fillTolerance = parseInt(e.target.value, 10); $('optToleranceVal').textContent = state.fillTolerance; });
+    bindPair('optOpacity', 'optOpacityNum', 'optOpacityVal', 1, 100, '%', (c) => { state.brush.opacity = c; });
+    bindPair('optHardness', 'optHardnessNum', 'optHardnessVal', 0, 100, '%', (c) => { state.brush.hardness = c; });
+    bindPair('optSmoothing', 'optSmoothingNum', 'optSmoothingVal', 0, 90, '%', (c) => { state.brush.smoothing = c; });
+    bindPair('optStrength', 'optStrengthNum', 'optStrengthVal', 5, 100, '%', (c) => { state.strength = c; });
+    bindPair('optTolerance', 'optToleranceNum', 'optToleranceVal', 0, 128, '', (c) => { state.fillTolerance = c; });
     $('optContiguous').addEventListener('change', (e) => { state.contiguous = e.target.checked; });
     $('optSampleMode').addEventListener('change', (e) => { state.sampleAllLayers = e.target.value === 'all'; });
     $('optPatchMode').addEventListener('change', (e) => { state.patchMode = e.target.value; });
@@ -3101,11 +3832,11 @@
     $('optSymMirror')?.addEventListener('change', (e) => { state.symmetry.mirror = e.target.checked; drawSymmetryOverlay(); });
     $('btnSymCenter')?.addEventListener('click', () => { state.symmetry.cx = 0.5; state.symmetry.cy = 0.5; drawSymmetryOverlay(); showToast('Центр симметрии сброшен'); });
 
-    $('rngSpacing').addEventListener('input', (e) => { state.brush.spacing = parseInt(e.target.value, 10); $('valSpacing').textContent = state.brush.spacing + '%'; });
-    $('rngScatter').addEventListener('input', (e) => { state.brush.scatter = parseInt(e.target.value, 10); $('valScatter').textContent = state.brush.scatter + '%'; });
-    $('rngRoundness').addEventListener('input', (e) => { state.brush.roundness = parseInt(e.target.value, 10) / 100; $('valRoundness').textContent = e.target.value + '%'; });
-    $('rngSizeJitter').addEventListener('input', (e) => { state.brush.sizeJitter = parseInt(e.target.value, 10); $('valSizeJitter').textContent = state.brush.sizeJitter + '%'; });
-    $('rngAngleJitter').addEventListener('input', (e) => { state.brush.angleJitter = parseInt(e.target.value, 10); $('valAngleJitter').textContent = state.brush.angleJitter + '°'; });
+    bindPair('rngSpacing', 'numSpacing', 'valSpacing', 3, 150, '%', (c) => { state.brush.spacing = c; });
+    bindPair('rngScatter', 'numScatter', 'valScatter', 0, 180, '%', (c) => { state.brush.scatter = c; });
+    bindPair('rngRoundness', 'numRoundness', 'valRoundness', 10, 100, '%', (c) => { state.brush.roundness = c / 100; });
+    bindPair('rngSizeJitter', 'numSizeJitter', 'valSizeJitter', 0, 100, '%', (c) => { state.brush.sizeJitter = c; });
+    bindPair('rngAngleJitter', 'numAngleJitter', 'valAngleJitter', 0, 360, '°', (c) => { state.brush.angleJitter = c; });
     $('chkFollowDir').addEventListener('change', (e) => { state.brush.followDirection = e.target.checked; });
     $('chkPressureSize').addEventListener('change', (e) => { state.brush.pressureSize = e.target.checked; });
     $('chkPressureOpacity').addEventListener('change', (e) => { state.brush.pressureOpacity = e.target.checked; });
@@ -3115,12 +3846,22 @@
     $('brushCategorySelect').addEventListener('change', (e) => { state.brushFilterCat = e.target.value; renderBrushPresets(); });
 
     $('selLayerBlend').addEventListener('change', (e) => { const a = getActiveLayer(); if (a) { a.blendMode = e.target.value; scheduleComposite(); markDirty(); } });
-    $('rngLayerOpacity').addEventListener('input', (e) => {
+    const applyLayerOpacity = (raw, fromNum) => {
       const a = getActiveLayer(); if (!a) return;
-      const v = parseInt(e.target.value, 10); a.opacity = v / 100; $('valLayerOpacity').textContent = v + '%';
+      const parsed = parseFloat(raw);
+      if (Number.isNaN(parsed)) return;
+      const v = clamp(Math.round(parsed), 0, 100);
+      a.opacity = v / 100;
+      if (!fromNum && $('numLayerOpacity')) $('numLayerOpacity').value = v;
+      if (fromNum && $('rngLayerOpacity')) $('rngLayerOpacity').value = v;
+      $('valLayerOpacity').textContent = v + '%';
       scheduleComposite(); renderLayersUI(); markDirty();
-    });
+    };
+    $('rngLayerOpacity').addEventListener('input', (e) => applyLayerOpacity(e.target.value, false));
+    $('numLayerOpacity')?.addEventListener('input', (e) => applyLayerOpacity(e.target.value, true));
     $('btnLayerAdd').addEventListener('click', () => addLayer());
+    $('btnLayerAddFolder')?.addEventListener('click', () => addFolder());
+    $('btnLayerGroup')?.addEventListener('click', () => groupSelectedLayersIntoFolder());
     $('btnLayerDup').addEventListener('click', duplicateActiveLayer);
     $('btnLayerUp').addEventListener('click', () => moveActiveLayer(1));
     $('btnLayerDown').addEventListener('click', () => moveActiveLayer(-1));
@@ -3138,12 +3879,14 @@
       closeModal('modalNewProject');
     });
     $('btnNewProjFromMgr').addEventListener('click', () => { closeModal('modalProjects'); openModal('modalNewProject'); });
+    $('btnPickDiskFolder')?.addEventListener('click', async () => { await DiskCache.pickRealFolder(); renderProjectsModal(); });
     $('btnResizeConfirm').addEventListener('click', () => {
       resizeCurrentCanvas(clamp(parseInt($('resizeW').value, 10) || state.project.width, 64, 8192), clamp(parseInt($('resizeH').value, 10) || state.project.height, 64, 8192), clamp(parseInt($('resizeDpi').value, 10) || state.project.dpi, 72, 600), $('resizeMode').value);
       closeModal('modalResize');
     });
 
-    $('exportQuality').addEventListener('input', (e) => { $('exportQualityLabel').textContent = e.target.value + '%'; });
+    $('exportQuality').addEventListener('input', (e) => { $('exportQualityLabel').textContent = e.target.value + '%'; if ($('numExportQuality')) $('numExportQuality').value = e.target.value; });
+    $('numExportQuality')?.addEventListener('input', (e) => { const c = clamp(Math.round(parseFloat(e.target.value) || 92), 10, 100); $('exportQuality').value = c; $('exportQualityLabel').textContent = c + '%'; });
     $('btnExportConfirm').addEventListener('click', async () => {
       compositeAll();
       const fmt = $('exportFormat').value, quality = parseInt($('exportQuality').value, 10) / 100;
@@ -3198,7 +3941,13 @@
     });
 
     setInterval(() => { if (state.isDirty) saveCurrentProjectToDB(true); }, 30000);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && state.isDirty) saveCurrentProjectToDB(true); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && state.isDirty) saveCurrentProjectToDB(true);
+      else if (document.visibilityState === 'visible') checkAndRecoverGpuWipe();
+    });
+    window.addEventListener('focus', () => checkAndRecoverGpuWipe());
+    displayCanvas?.addEventListener('contextlost', (e) => { e.preventDefault(); setTimeout(checkAndRecoverGpuWipe, 300); });
+    setInterval(checkAndRecoverGpuWipe, 3500);
     window.addEventListener('pagehide', () => { saveEditorPrefs(); if (state.isDirty) saveCurrentProjectToDB(true); });
     window.addEventListener('beforeunload', () => { saveEditorPrefs(); if (state.isDirty) saveCurrentProjectToDB(true); });
   }
@@ -3319,187 +4068,6 @@
     markDirty();
   }
 
-
-  // ===== VELORA ANIMATION ENGINE: frame-by-frame =====
-  const onionCanvas = $('onionCanvas');
-  const onionCtx = onionCanvas.getContext('2d');
-  function captureAnimationFrame(label = '') {
-    return {
-      id: uid(), label, createdAt: Date.now(),
-      layers: state.layers.map(l => ({
-        id: l.id, name: l.name, visible: l.visible, opacity: l.opacity,
-        blendMode: l.blendMode, x: l.x || 0, y: l.y || 0,
-        width: l.canvas.width, height: l.canvas.height,
-        dataUrl: l.canvas.toDataURL('image/png')
-      }))
-    };
-  }
-  function ensureAnimation() {
-    if (!state.animation) state.animation = { frames: [], current: 0, fps: 12, playing: false, onion: true, onionPrev: 1, onionNext: false, onionOpacity: 22, loop: true, raf: 0, lastTick: 0 };
-    if (!Array.isArray(state.animation.frames) || !state.animation.frames.length) {
-      state.animation.frames = [captureAnimationFrame('Кадр 1')];
-      state.animation.current = 0;
-    }
-    state.animation.current = clamp(state.animation.current || 0, 0, state.animation.frames.length - 1);
-    $('tlFps').value = state.animation.fps || 12;
-    $('tlOnion').checked = state.animation.onion !== false;
-    $('tlOpacity').value = state.animation.onionOpacity ?? 22;
-    $('tlOnionNext').checked = !!state.animation.onionNext;
-    $('tlOpacityVal').textContent = `${$('tlOpacity').value}%`;
-    renderTimeline();
-  }
-  function syncCurrentAnimationFrame() {
-    if (!state.animation?.frames?.length || state.animation.playing) return;
-    state.animation.frames[state.animation.current] = captureAnimationFrame(`Кадр ${state.animation.current + 1}`);
-  }
-  async function restoreAnimationFrame(index) {
-    const frame = state.animation.frames[index];
-    if (!frame) return;
-    const restored = [];
-    for (const saved of frame.layers || []) {
-      const layer = createLayerObject(saved.name || 'Слой', saved.width || state.project.width, saved.height || state.project.height);
-      layer.id = saved.id || uid(); layer.visible = saved.visible !== false;
-      layer.opacity = typeof saved.opacity === 'number' ? saved.opacity : 1;
-      layer.blendMode = saved.blendMode || 'source-over'; layer.x = saved.x || 0; layer.y = saved.y || 0;
-      if (saved.dataUrl) { const img = await loadImageFromUrl(saved.dataUrl); layer.ctx.drawImage(img, 0, 0); }
-      restored.push(layer);
-    }
-    state.layers = restored.length ? restored : [createLayerObject('Слой 1', state.project.width, state.project.height)];
-    state.activeLayerId = state.layers.some(l => l.id === state.activeLayerId) ? state.activeLayerId : state.layers[state.layers.length - 1].id;
-    renderLayersUI(); scheduleComposite(); renderOnionSkin(); renderTimeline();
-  }
-  async function selectAnimationFrame(index) {
-    if (state.animation.playing) stopAnimation();
-    syncCurrentAnimationFrame();
-    state.animation.current = clamp(index, 0, state.animation.frames.length - 1);
-    await restoreAnimationFrame(state.animation.current);
-  }
-  function addAnimationFrame(duplicate = false, blank = false) {
-    syncCurrentAnimationFrame();
-    const current = state.animation.frames[state.animation.current];
-    let frame;
-    if (duplicate) frame = JSON.parse(JSON.stringify(current));
-    else if (blank) {
-      frame = { id: uid(), label: '', createdAt: Date.now(), layers: current.layers.map(l => ({...l, dataUrl: null})) };
-      frame.layers.forEach(l => { const c = document.createElement('canvas'); c.width = l.width; c.height = l.height; l.dataUrl = c.toDataURL('image/png'); });
-    } else frame = captureAnimationFrame();
-    frame.id = uid(); frame.label = `Кадр ${state.animation.current + 2}`;
-    state.animation.frames.splice(state.animation.current + 1, 0, frame);
-    state.animation.current++;
-    restoreAnimationFrame(state.animation.current);
-    markDirty();
-  }
-  function deleteAnimationFrame() {
-    if (state.animation.frames.length <= 1) { showToast('В проекте должен остаться хотя бы один кадр', true); return; }
-    state.animation.frames.splice(state.animation.current, 1);
-    state.animation.current = Math.min(state.animation.current, state.animation.frames.length - 1);
-    restoreAnimationFrame(state.animation.current); markDirty();
-  }
-  function renderTimeline() {
-    const frames = $('tlFrames'), ruler = $('tlRuler');
-    if (!frames || !ruler) return;
-    frames.innerHTML = ''; ruler.innerHTML = '';
-    state.animation.frames.forEach((frame, i) => {
-      const cell = document.createElement('button');
-      cell.className = `tl-frame${i === state.animation.current ? ' active' : ''}`;
-      cell.type = 'button'; cell.title = `Кадр ${i + 1}`;
-      const number = document.createElement('span'); number.className = 'tl-frame-number'; number.textContent = i + 1;
-      const thumb = document.createElement('span'); thumb.className = 'tl-thumb';
-      const img = document.createElement('img'); img.alt = ''; img.src = frame.layers?.find(l => l.visible !== false && l.dataUrl)?.dataUrl || '';
-      thumb.appendChild(img); cell.append(number, thumb);
-      cell.addEventListener('click', () => selectAnimationFrame(i));
-      cell.addEventListener('dblclick', () => { selectAnimationFrame(i).then(() => addAnimationFrame(true)); });
-      frames.appendChild(cell);
-      const tick = document.createElement('span'); tick.textContent = i + 1; ruler.appendChild(tick);
-    });
-    $('tlFrameCount').textContent = `${state.animation.frames.length} кадр.`;
-    $('tlCurrent').textContent = `Кадр ${state.animation.current + 1} / ${state.animation.frames.length}`;
-  }
-  async function renderOnionSkin() {
-    if (!onionCanvas || !state.animation) return;
-    const w = state.project.width, h = state.project.height;
-    if (onionCanvas.width !== w || onionCanvas.height !== h) { onionCanvas.width = w; onionCanvas.height = h; }
-    onionCtx.clearRect(0, 0, w, h);
-    if (!state.animation.onion || state.animation.playing) return;
-    const idx = state.animation.current;
-    const drawFrame = async (frameIndex, alpha, tint) => {
-      const frame = state.animation.frames[frameIndex]; if (!frame) return;
-      const c = document.createElement('canvas'); c.width = w; c.height = h; const cx = c.getContext('2d');
-      for (const l of frame.layers || []) {
-        if (!l.dataUrl || l.visible === false) continue;
-        try { const img = await loadImageFromUrl(l.dataUrl); cx.globalAlpha = l.opacity ?? 1; cx.drawImage(img, l.x || 0, l.y || 0); } catch {}
-      }
-      onionCtx.save(); onionCtx.globalAlpha = alpha; onionCtx.globalCompositeOperation = 'source-over';
-      onionCtx.drawImage(c, 0, 0); onionCtx.globalCompositeOperation = 'source-atop';
-      onionCtx.fillStyle = tint; onionCtx.fillRect(0, 0, w, h); onionCtx.restore();
-    };
-    if (idx > 0) await drawFrame(idx - 1, (state.animation.onionOpacity || 22) / 100, '#ff4f70');
-    if (idx < state.animation.frames.length - 1 && state.animation.onionNext) await drawFrame(idx + 1, (state.animation.onionOpacity || 22) / 100, '#39d8b4');
-  }
-  function animationTick(now) {
-    if (!state.animation.playing) return;
-    const interval = 1000 / clamp(state.animation.fps || 12, 1, 60);
-    if (!state.animation.lastTick || now - state.animation.lastTick >= interval) {
-      state.animation.lastTick = now;
-      let next = state.animation.current + 1;
-      if (next >= state.animation.frames.length) next = state.animation.loop ? 0 : -1;
-      if (next < 0) { stopAnimation(); return; }
-      state.animation.current = next;
-      restoreAnimationFrame(next);
-    }
-    state.animation.raf = requestAnimationFrame(animationTick);
-  }
-  function playAnimation() {
-    if (state.animation.frames.length < 2) { showToast('Добавьте хотя бы два кадра', true); return; }
-    syncCurrentAnimationFrame(); state.animation.playing = true; state.animation.lastTick = 0;
-    $('tlPlaybackState').textContent = 'ВОСПРОИЗВЕДЕНИЕ'; renderOnionSkin();
-    state.animation.raf = requestAnimationFrame(animationTick);
-  }
-  function stopAnimation() {
-    state.animation.playing = false; cancelAnimationFrame(state.animation.raf);
-    $('tlPlaybackState').textContent = 'ОСТАНОВЛЕНО';
-    renderOnionSkin(); renderTimeline();
-  }
-  async function exportAnimationWebM() {
-    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { showToast('Экспорт WebM не поддерживается этим браузером', true); return; }
-    syncCurrentAnimationFrame();
-    const fps = clamp(state.animation.fps || 12, 1, 60);
-    const out = document.createElement('canvas'); out.width = state.project.width; out.height = state.project.height;
-    const ctx = out.getContext('2d');
-    const stream = out.captureStream(fps);
-    const recorder = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm' });
-    const chunks = [];
-    recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-    const finished = new Promise(resolve => recorder.onstop = () => resolve(new Blob(chunks, {type:'video/webm'})));
-    recorder.start();
-    for (const frame of state.animation.frames) {
-      ctx.clearRect(0,0,out.width,out.height);
-      for (const l of frame.layers || []) {
-        if (!l.dataUrl || l.visible === false) continue;
-        const img = await loadImageFromUrl(l.dataUrl); ctx.globalAlpha = l.opacity ?? 1; ctx.drawImage(img,l.x||0,l.y||0);
-      }
-      await new Promise(r => setTimeout(r, 1000 / fps));
-    }
-    recorder.stop(); const blob = await finished; stream.getTracks().forEach(t => t.stop());
-    downloadBlob(blob, `${state.project.name || 'Velora'}-animation.webm`);
-    showToast('Анимация экспортирована в WebM');
-  }
-  function wireAnimationTimeline() {
-    $('tlPlay').addEventListener('click', playAnimation);
-    $('tlStop').addEventListener('click', stopAnimation);
-    $('tlPrev').addEventListener('click', () => selectAnimationFrame(state.animation.current - 1));
-    $('tlNext').addEventListener('click', () => selectAnimationFrame(state.animation.current + 1));
-    $('tlAdd').addEventListener('click', () => addAnimationFrame(false, false));
-    $('tlDuplicate').addEventListener('click', () => addAnimationFrame(true, false));
-    $('tlBlank').addEventListener('click', () => addAnimationFrame(false, true));
-    $('tlDelete').addEventListener('click', deleteAnimationFrame);
-    $('tlFps').addEventListener('change', e => { state.animation.fps = clamp(parseInt(e.target.value,10)||12,1,60); e.target.value = state.animation.fps; markDirty(); });
-    $('tlOnion').addEventListener('change', e => { state.animation.onion = e.target.checked; renderOnionSkin(); markDirty(); });
-    $('tlOnionNext').addEventListener('change', e => { state.animation.onionNext = e.target.checked; renderOnionSkin(); markDirty(); });
-    $('tlOpacity').addEventListener('input', e => { state.animation.onionOpacity = parseInt(e.target.value,10); $('tlOpacityVal').textContent = `${e.target.value}%`; renderOnionSkin(); });
-    $('tlExportWebm').addEventListener('click', exportAnimationWebM);
-  }
-
   async function bootstrap() {
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(() => {});
     const installBtn = $('btnInstallPwa');
@@ -3525,7 +4093,6 @@
     populateBrushCategories();
     renderBrushPresets();
     wireUI();
-    wireAnimationTimeline();
     await initUiCustomization();
     await initFontPicker();
     await restoreEditorPrefs();
@@ -3538,7 +4105,6 @@
     if (lastId) { const proj = await Storage.getProject(lastId); if (proj) { await loadProjectFromObj(proj); recovered = true; } }
     if (!recovered) { const [sw, sh] = (activeUiConfig.startupSize || '1280x720').split('x').map(Number); createFreshProject('Без названия', sw || 1280, sh || 720, 300, activeUiConfig.startupBg || 'transparent'); }
 
-    ensureAnimation();
     if ('launchQueue' in window) {
       window.launchQueue.setConsumer(async (lp) => { if (lp.files?.length) { const f = await lp.files[0].getFile(); if (f) await openExternalFile(f, false); } });
     }
@@ -3831,7 +4397,181 @@
     const modalBtn = $('btnUiCustomModal');
     if (modalBtn) modalBtn.addEventListener('click', () => { syncUiCustomControls(); renderUiPresets(); openModal('modalUiCustom'); });
     const guideFromAbout = $('btnOpenGuideFromAbout');
-    if (guideFromAbout) guideFromAbout.addEventListener('click', () => { closeModal('modalAbout'); openModal('modalGuide'); });
+    if (guideFromAbout) guideFromAbout.addEventListener('click', () => { closeModal('modalAbout'); openModal('modalGuide'); renderGuideLesson(); });
+    const uiFromAbout = $('btnOpenUiFromAbout');
+    if (uiFromAbout) uiFromAbout.addEventListener('click', () => { closeModal('modalAbout'); if (window._veloraSyncUi) window._veloraSyncUi(); openModal('modalUiCustom'); });
+
+    // Interactive Learning Center & UI Spotlight Tour
+    const GUIDE_STORAGE_KEY = 'velora_guide_done_v1';
+    let currentLessonIdx = 0;
+    let doneLessons = new Set();
+    try { doneLessons = new Set(JSON.parse(localStorage.getItem(GUIDE_STORAGE_KEY) || '[]')); } catch {}
+
+    const LESSONS = [
+      {
+        title: '1. Холст, фон и первый слой',
+        html: `
+          <strong style="color:var(--purple);font-size:13px;">Быстрый старт работы с холстом</strong>
+          <div>При создании нового проекта Velora автоматически создаёт два слоя: нижний слой <b>«Фон»</b> (с выбранным в настройках цветом) и пустой <b>«Слой 1»</b> поверх него, чтобы вы сразу рисовали на отдельном слое.</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">
+            <span class="preset-chip"><b>Пробел + перетаскивание</b> — двигать холст</span>
+            <span class="preset-chip"><b>Колесо мыши</b> — масштаб</span>
+            <span class="preset-chip"><b>Ctrl+0</b> — вписать в экран</span>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:6px;">
+            <button class="pro-btn" id="guideActUiStartup">Настроить стартовый фон и размер</button>
+          </div>
+        `,
+        onMount: () => {
+          $('guideActUiStartup')?.addEventListener('click', () => {
+            closeModal('modalGuide');
+            if (window._veloraSyncUi) window._veloraSyncUi();
+            openModal('modalUiCustom');
+          });
+        }
+      },
+      {
+        title: '2. Слои, папки и перетаскивание',
+        html: `
+          <strong style="color:var(--purple);font-size:13px;">Полный контроль над слоями</strong>
+          <div>• <b>Перетаскивание мышкой:</b> зажмите любой слой и перетяните вверх/вниз или прямо на папку, чтобы вложить внутрь.<br/>
+          • <b>Групповое выделение:</b> удерживайте <b>Shift</b> для диапазона или <b>Ctrl</b> для выбора отдельных слоёв.<br/>
+          • <b>Папки и группы:</b> нажмите <b>Ctrl+G</b> или иконку папки внизу панели слоёв.<br/>
+          • <b>Переименование:</b> двойной клик по названию, иконка карандаша или клавиша <b>F2</b>.</div>
+          <div style="display:flex;gap:6px;margin-top:6px;">
+            <button class="pro-btn primary" id="guideActDemoLayer">Создать тестовый слой</button>
+            <button class="pro-btn" id="guideActDemoFolder">Создать папку</button>
+          </div>
+        `,
+        onMount: () => {
+          $('guideActDemoLayer')?.addEventListener('click', () => { addLayer(); showToast('Тестовый слой создан в панели справа'); });
+          $('guideActDemoFolder')?.addEventListener('click', () => { addFolder(); showToast('Папка создана — перетащите в неё слои'); });
+        }
+      },
+      {
+        title: '3. Кисти, стилус и точные числа',
+        html: `
+          <strong style="color:var(--purple);font-size:13px;">200 кистей, нажим пера и числовой ввод</strong>
+          <div>Все параметры (размер от <b>0.1 px</b>, непрозрачность, жёсткость, сглаживание, интервал, разброс, непрозрачность слоя) теперь можно менять не только ползунками, но и <b>быстрым вводом точного числа</b> рядом.</div>
+          <div>Поддерживаются стилусы с нажимом пера, симметрия до 16 осей и история последних 10 цветов в палитре.</div>
+        `
+      },
+      {
+        title: '4. Выделение, трансформация и текст',
+        html: `
+          <strong style="color:var(--purple);font-size:13px;">Удобное редактирование</strong>
+          <div>• <b>Ctrl+T</b> включает свободную трансформацию с корректировочной линией угла при вращении (<b>Shift</b> фиксирует шаг 15°).<br/>
+          • <b>Текст (T)</b> поддерживает 600 шрифтов с живым предпросмотром прямо в списке.<br/>
+          • Нажмите на точку в углу кнопки инструмента или ПКМ, чтобы открыть скрытые инструменты (Лассо, Заплатка, Штамп, Микс-кисть).</div>
+        `
+      },
+      {
+        title: '5. Мини-песочница (попробуйте кисть прямо здесь)',
+        html: `
+          <strong style="color:var(--purple);font-size:13px;">Интерактивная тренировка</strong>
+          <div class="guide-practice-wrap">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <label style="font-size:11px;color:var(--text-muted);">Цвет: <input type="color" id="guideMiniColor" value="#7c5cff" style="width:28px;height:22px;padding:0;border:none;background:transparent;" /></label>
+              <label style="font-size:11px;color:var(--text-muted);">Размер: <input type="number" id="guideMiniSize" class="param-num" min="1" max="40" value="6" /> px</label>
+              <button class="pro-btn" id="guideMiniClear" style="margin-left:auto;">Очистить</button>
+            </div>
+            <canvas id="guideMiniCanvas" class="guide-practice-canvas" width="560" height="150"></canvas>
+          </div>
+        `,
+        onMount: () => {
+          const mc = $('guideMiniCanvas');
+          if (!mc) return;
+          const mctx = mc.getContext('2d');
+          let drawing = false, lx = 0, ly = 0;
+          const getPt = (e) => {
+            const r = mc.getBoundingClientRect();
+            return { x: (e.clientX - r.left) * (mc.width / r.width), y: (e.clientY - r.top) * (mc.height / r.height) };
+          };
+          mc.addEventListener('pointerdown', (e) => {
+            drawing = true; const p = getPt(e); lx = p.x; ly = p.y;
+            mctx.fillStyle = $('guideMiniColor')?.value || '#7c5cff';
+            const sz = clamp(parseFloat($('guideMiniSize')?.value || 6), 1, 40);
+            mctx.beginPath(); mctx.arc(p.x, p.y, sz / 2, 0, Math.PI * 2); mctx.fill();
+          });
+          mc.addEventListener('pointermove', (e) => {
+            if (!drawing) return;
+            const p = getPt(e);
+            mctx.strokeStyle = $('guideMiniColor')?.value || '#7c5cff';
+            mctx.lineWidth = clamp(parseFloat($('guideMiniSize')?.value || 6), 1, 40);
+            mctx.lineCap = 'round';
+            mctx.beginPath(); mctx.moveTo(lx, ly); mctx.lineTo(p.x, p.y); mctx.stroke();
+            lx = p.x; ly = p.y;
+          });
+          window.addEventListener('pointerup', () => { drawing = false; });
+          $('guideMiniClear')?.addEventListener('click', () => mctx.clearRect(0, 0, mc.width, mc.height));
+        }
+      }
+    ];
+
+    function renderGuideLesson() {
+      const lesson = LESSONS[currentLessonIdx];
+      const body = $('guideLessonBody');
+      if (!lesson || !body) return;
+      body.innerHTML = lesson.html;
+      if (lesson.onMount) lesson.onMount();
+
+      document.querySelectorAll('#guideTabs .guide-tab-btn').forEach((b, idx) => {
+        b.classList.toggle('active', idx === currentLessonIdx);
+        b.classList.toggle('done', doneLessons.has(idx));
+      });
+      const pct = Math.round((doneLessons.size / LESSONS.length) * 100);
+      if ($('guideProgressText')) $('guideProgressText').textContent = `Пройдено уроков: ${doneLessons.size} / ${LESSONS.length}`;
+      if ($('guideProgressFill')) $('guideProgressFill').style.width = pct + '%';
+      if ($('btnGuidePrev')) $('btnGuidePrev').disabled = currentLessonIdx === 0;
+      if ($('btnGuideNext')) $('btnGuideNext').textContent = currentLessonIdx === LESSONS.length - 1 ? 'Готово' : 'Далее';
+      if ($('btnGuideMarkDone')) $('btnGuideMarkDone').textContent = doneLessons.has(currentLessonIdx) ? 'Урок пройден' : 'Отметить урок пройденным';
+    }
+
+    document.querySelectorAll('#guideTabs .guide-tab-btn').forEach((b) => {
+      b.addEventListener('click', () => { currentLessonIdx = parseInt(b.dataset.lesson, 10) || 0; renderGuideLesson(); });
+    });
+    $('btnGuidePrev')?.addEventListener('click', () => { if (currentLessonIdx > 0) { currentLessonIdx--; renderGuideLesson(); } });
+    $('btnGuideNext')?.addEventListener('click', () => {
+      doneLessons.add(currentLessonIdx);
+      try { localStorage.setItem(GUIDE_STORAGE_KEY, JSON.stringify([...doneLessons])); } catch {}
+      if (currentLessonIdx < LESSONS.length - 1) { currentLessonIdx++; renderGuideLesson(); }
+      else closeModal('modalGuide');
+    });
+    $('btnGuideMarkDone')?.addEventListener('click', () => {
+      if (doneLessons.has(currentLessonIdx)) doneLessons.delete(currentLessonIdx);
+      else doneLessons.add(currentLessonIdx);
+      try { localStorage.setItem(GUIDE_STORAGE_KEY, JSON.stringify([...doneLessons])); } catch {}
+      renderGuideLesson();
+    });
+    document.querySelector('[data-action="openGuide"]')?.addEventListener('click', () => setTimeout(renderGuideLesson, 20));
+    renderGuideLesson();
+
+    // Spotlight UI Tour
+    const TOUR_STEPS = [
+      { sel: '.toolbar', title: 'Шаг 1/5 — Панель инструментов', desc: 'Здесь находятся все инструменты: Кисть (B), Ластик (E), Выделение (M), Лассо (L), Текст (T), Фигуры (U) и Симметрия. Нажмите ПКМ на иконку с точкой для скрытых инструментов.' },
+      { sel: '#optionsBar', title: 'Шаг 2/5 — Параметры инструмента', desc: 'Верхняя панель подстраивается под выбранный инструмент. Все значения (размер от 0.1 px, прозрачность, жёсткость) можно менять как ползунком, так и точным числом.' },
+      { sel: '#canvasViewport', title: 'Шаг 3/5 — Рабочий холст', desc: 'Рисуйте мышкой или стилусом. Пробел + перетаскивание двигает холст, колесо мыши меняет масштаб, Ctrl+T запускает трансформацию.' },
+      { sel: '#layersList', title: 'Шаг 4/5 — Слои и папки', desc: 'Перетаскивайте слои мышкой, выделяйте группой (Shift / Ctrl), объединяйте в папки (Ctrl+G) и переименовывайте кнопкой карандаша или F2.' },
+      { sel: '.rightbar', title: 'Шаг 5/5 — Палитра и 200 кистей', desc: 'Выбирайте цвета (палитра запоминает последние 10), переключайтесь между 200 кистями с иконками и настраивайте динамику пера.' }
+    ];
+    let tourIdx = 0;
+    const clearTourHighlight = () => document.querySelectorAll('.tour-highlight').forEach((el) => el.classList.remove('tour-highlight'));
+    const showTourStep = () => {
+      clearTourHighlight();
+      const step = TOUR_STEPS[tourIdx];
+      if (!step) return;
+      document.querySelector(step.sel)?.classList.add('tour-highlight');
+      if ($('tourTitle')) $('tourTitle').textContent = step.title;
+      if ($('tourDesc')) $('tourDesc').textContent = step.desc;
+      if ($('btnTourPrev')) $('btnTourPrev').disabled = tourIdx === 0;
+      if ($('btnTourNext')) $('btnTourNext').textContent = tourIdx === TOUR_STEPS.length - 1 ? 'Завершить' : 'Далее';
+      $('tourPopover')?.classList.add('open');
+    };
+    const endTour = () => { clearTourHighlight(); $('tourPopover')?.classList.remove('open'); };
+    $('btnStartUiTour')?.addEventListener('click', () => { closeModal('modalGuide'); tourIdx = 0; showTourStep(); });
+    $('btnTourClose')?.addEventListener('click', endTour);
+    $('btnTourPrev')?.addEventListener('click', () => { if (tourIdx > 0) { tourIdx--; showTourStep(); } });
+    $('btnTourNext')?.addEventListener('click', () => { if (tourIdx < TOUR_STEPS.length - 1) { tourIdx++; showTourStep(); } else endTour(); });
     const restoreBtn = $('btnRestoreMenubar');
     if (restoreBtn) restoreBtn.addEventListener('click', () => { activeUiConfig.showMenubar = true; applyUiConfig(activeUiConfig); syncUiCustomControls(); });
 
@@ -3887,10 +4627,11 @@
         if (val && /^#[0-9a-f]{6}$/i.test(val)) inp.value = val;
       });
       const rad = parseInt(activeUiConfig.vars['--radius'], 10) || 4;
-      $('uiRangeRadius').value = rad; $('valUiRadius').textContent = rad + 'px';
+      $('uiRangeRadius').value = rad; if ($('numUiRadius')) $('numUiRadius').value = rad; $('valUiRadius').textContent = rad + 'px';
       const rw = parseInt(activeUiConfig.vars['--rightbar-w'], 10) || 276;
-      $('uiRangeRightW').value = rw; $('valUiRightW').textContent = rw + 'px';
-      $('uiRangeFontSize').value = activeUiConfig.fontSize || 12; $('valUiFontSize').textContent = (activeUiConfig.fontSize || 12) + 'px';
+      $('uiRangeRightW').value = rw; if ($('numUiRightW')) $('numUiRightW').value = rw; $('valUiRightW').textContent = rw + 'px';
+      const fs = activeUiConfig.fontSize || 12;
+      $('uiRangeFontSize').value = fs; if ($('numUiFontSize')) $('numUiFontSize').value = fs; $('valUiFontSize').textContent = fs + 'px';
       $('uiFontFamilySelect').value = activeUiConfig.vars['--font'] || DEFAULT_UI_CONFIG.vars['--font'];
       $('uiChkGlass').checked = !!activeUiConfig.glassPanels;
       $('uiToolbarSide').value = activeUiConfig.toolbarSide;
@@ -3919,21 +4660,22 @@
       });
     });
 
-    $('uiRangeRadius').addEventListener('input', (e) => {
-      activeUiConfig.vars['--radius'] = e.target.value + 'px';
-      $('valUiRadius').textContent = e.target.value + 'px';
-      applyUiConfig(activeUiConfig);
-    });
-    $('uiRangeRightW').addEventListener('input', (e) => {
-      activeUiConfig.vars['--rightbar-w'] = e.target.value + 'px';
-      $('valUiRightW').textContent = e.target.value + 'px';
-      applyUiConfig(activeUiConfig);
-    });
-    $('uiRangeFontSize').addEventListener('input', (e) => {
-      activeUiConfig.fontSize = parseInt(e.target.value, 10);
-      $('valUiFontSize').textContent = e.target.value + 'px';
-      applyUiConfig(activeUiConfig);
-    });
+    const bindUiPair = (rngId, numId, valId, min, max, setter) => {
+      const apply = (raw, fromNum) => {
+        const p = parseFloat(raw); if (Number.isNaN(p)) return;
+        const c = clamp(Math.round(p), min, max);
+        setter(c);
+        if (!fromNum && $(numId)) $(numId).value = c;
+        if (fromNum && $(rngId)) $(rngId).value = c;
+        $(valId).textContent = c + 'px';
+        applyUiConfig(activeUiConfig);
+      };
+      $(rngId)?.addEventListener('input', (e) => apply(e.target.value, false));
+      $(numId)?.addEventListener('input', (e) => apply(e.target.value, true));
+    };
+    bindUiPair('uiRangeRadius', 'numUiRadius', 'valUiRadius', 0, 16, (c) => { activeUiConfig.vars['--radius'] = c + 'px'; });
+    bindUiPair('uiRangeRightW', 'numUiRightW', 'valUiRightW', 220, 420, (c) => { activeUiConfig.vars['--rightbar-w'] = c + 'px'; });
+    bindUiPair('uiRangeFontSize', 'numUiFontSize', 'valUiFontSize', 10, 15, (c) => { activeUiConfig.fontSize = c; });
     $('uiFontFamilySelect').addEventListener('change', (e) => {
       activeUiConfig.vars['--font'] = e.target.value;
       applyUiConfig(activeUiConfig);
